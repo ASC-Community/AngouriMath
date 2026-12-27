@@ -57,25 +57,29 @@ namespace AngouriMath.Core.Compilation
         /// <c>e^(b ln a)</c>, which at an infinite base brings in <c>∞ · 0</c>, so <c>x^2</c> at <c>+oo</c> was
         /// <c>(NaN, NaN)</c>; and it gave <c>0</c> for <c>0^(-1)</c> and <c>1</c> for <c>0^0</c>, where evaluation has no value.
         /// Anything else is left to it. https://github.com/asc-community/AngouriMath/issues/2225
+        /// It also gives <c>1</c> for a number that does not exist to the power 0 and <c>0</c> for 0 to such a power, and
+        /// <c>0</c> for <c>0^z</c> whatever <c>z</c> is, where evaluation has that value for a <c>z</c> of positive real part
+        /// only: <c>(x/x)^0</c> was 1 at 0, and <c>x^(1/x)</c> and <c>0^(x i)</c> were 0.
         /// </summary>
         public static NumericsComplex Power(NumericsComplex a, NumericsComplex b)
         {
+            if (IsNaN(a) || IsNaN(b))
+                return new NumericsComplex(double.NaN, 0);
+            if (a == NumericsComplex.Zero)
+                return b.Real > 0 ? NumericsComplex.Zero : new NumericsComplex(double.NaN, 0);
             if (a.Imaginary != 0 && b.Imaginary == 0 && IsWhole(b.Real))
                 return WholePower(a, b.Real);
             if (a.Imaginary != 0 || b.Imaginary != 0)
                 return NumericsComplex.Pow(ComplexBranches.Unsigned(a), ComplexBranches.Unsigned(b));
             var (x, y) = (a.Real, b.Real);
-            if (double.IsNaN(x) || double.IsNaN(y))
-                return new NumericsComplex(double.NaN, 0);
-            // 0^y is 0 for a positive y and has no value otherwise, 0^0 included, as evaluation has it.
-            if (x == 0)
-                return y > 0 ? NumericsComplex.Zero : new NumericsComplex(double.NaN, 0);
             if (x > 0)
                 return new NumericsComplex(y == 0.5 ? Math.Sqrt(x) : Math.Pow(x, y), 0);
             if (IsWhole(y))
                 return new NumericsComplex(Math.Pow(x, y), 0);
             return NumericsComplex.Pow(ComplexBranches.Unsigned(a), ComplexBranches.Unsigned(b));
         }
+
+        private static bool IsNaN(NumericsComplex z) => double.IsNaN(z.Real) || double.IsNaN(z.Imaginary);
 
         private static bool IsWhole(double y) => !double.IsInfinity(y) && Math.Floor(y) == y;
 

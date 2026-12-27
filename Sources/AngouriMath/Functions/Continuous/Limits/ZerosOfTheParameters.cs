@@ -165,6 +165,23 @@ namespace AngouriMath.Functions.Algebra
             };
 
         /// <summary>
+        /// Whether two one-sided limits are equal, written alike or by their values, or <see langword="null"/> where that is
+        /// not known: one of them holds a limit left as it is, or at none of the values of their symbols both have a value,
+        /// as at none <c>sqrt((-oo) a)</c> and <c>sqrt((+oo) a)</c> do, the sides of sqrt(a/x - 1) at 0.
+        /// https://github.com/asc-community/AngouriMath/issues/3210
+        /// </summary>
+        private static bool? SidesAgree(Entity fromLeft, Entity fromRight)
+        {
+            if (fromLeft == fromRight)
+                return true;
+            // https://github.com/asc-community/AngouriMath/issues/3211
+            if (HoldsAnUndecidedLimit(fromLeft) || HoldsAnUndecidedLimit(fromRight))
+                return null;
+            return ExpressionNumerical.AreEqual(fromLeft, fromRight, MathS.UnsafeAndInternal.CheckPoints, mustBeRead: false, out var compared)
+                ? compared ? true : null : false;
+        }
+
+        /// <summary>
         /// Whether two one-sided limits are equal for some values of their symbols, so that a two-sided limit that is not
         /// there for others is not there for no value at all: <c>1/2 * 1/(a * (2 a)^(-1/2))</c> and
         /// <c>-1/2 i * 1/(a * (-2 a)^(-1/2))</c>, the sides of sqrt(x - a) / sqrt(x^2 - a^2) at a, are both 1/sqrt(2 a) for
@@ -184,15 +201,16 @@ namespace AngouriMath.Functions.Algebra
         /// A witness, asked only where neither side's own limit is found: abs(a x) / x at 0 is abs(a) and -abs(a) there, and
         /// has no limit. Sides that differ at some of the values and not at others, or whose values do not settle, are not
         /// known to. https://github.com/asc-community/AngouriMath/issues/3093
+        /// Of an expression without other symbols it says so only with <paramref name="orWithoutSymbols"/>.
         /// </remarks>
-        private static bool SidesDifferByValue(Entity expr, Variable x, Entity dest)
+        private static bool SidesDifferByValue(Entity expr, Variable x, Entity dest, bool orWithoutSymbols = false)
         {
             var symbols = expr.Vars.Concat(dest.Vars).Where(symbol => symbol != x).Distinct().ToList();
-            if (symbols.Count is 0)
+            if (symbols.Count is 0 && !orWithoutSymbols)
                 return false;
             var values = ParameterValues.OfType<Real>().ToList();
             var read = false;
-            for (var pass = 0; pass < (symbols.Count > 1 ? 2 : 1) * values.Count; pass++)
+            for (var pass = 0; pass < (symbols.Count > 1 ? 2 : 1) * (symbols.Count > 0 ? values.Count : 1); pass++)
             {
                 var (reading, at) = (expr, dest);
                 for (var i = 0; i < symbols.Count; i++)

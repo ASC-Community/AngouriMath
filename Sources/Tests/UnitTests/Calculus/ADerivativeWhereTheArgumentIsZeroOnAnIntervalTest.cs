@@ -49,6 +49,27 @@ namespace AngouriMath.Tests.Calculus
         public void HasNoneAtACorner(string function, string point)
             => Assert.Equal(MathS.NaN, At(function, point));
 
+        // Each was NaN at every point: the condition that the two sides of a maximum differ held nowhere, and that the
+        // dividend of a remainder is off the multiples of the divisor nowhere either.
+        // https://github.com/asc-community/AngouriMath/issues/3192
+        [Theory]
+        [InlineData("max(2 * x - x, x)", "3", "1")]
+        [InlineData("min(x, x * 3 / 3)", "3", "1")]
+        [InlineData("max(sin(x)^2 + cos(x)^2, 1)", "3", "0")]
+        [InlineData("max((x + 1)^2, x^2 + 2 * x + 1)", "3", "8")]
+        [InlineData("(x - x) mod 2", "3", "0")]
+        [InlineData("floor(x) mod 2", "5/2", "0")]
+        [InlineData("(sin(x)^2 + cos(x)^2) mod 1 + x^2", "3", "6")]
+        public void HasAValueWhereTheSidesAreEqualThroughout(string function, string point, string expected)
+            => Assert.Equal(MathS.FromString(expected).Evaled, At(function, point));
+
+        [Theory]
+        [InlineData("floor(x) mod 2", "2")]
+        [InlineData("x mod 2", "4")]
+        [InlineData("(x / x) mod 1", "0")]
+        public void HasNoneAtAJump(string function, string point)
+            => Assert.Equal(MathS.NaN, At(function, point));
+
         // Each was NaN. log(x, 2) is ln(2) / ln(x), real and negative on (0, 1), so its logarithm stays along the cut.
         [Theory]
         [InlineData("ln(log(x, 2))", "1/2", 2.885390081777927, 0)]

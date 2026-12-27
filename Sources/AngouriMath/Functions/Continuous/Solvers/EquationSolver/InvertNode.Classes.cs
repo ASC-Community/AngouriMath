@@ -351,10 +351,18 @@ namespace AngouriMath
             private IEnumerable<Entity>? RealExponents(Entity value, Entity x)
             {
                 var principal = MathS.Log(Base, value);
+
+                // A base e^(i t) of modulus 1 to a real power f is e^(i t f), which runs round the unit
+                // circle once for each 2 pi / t, so a value on the circle has a family of real roots and
+                // any other value none: (-1)^x = 1 is 2 n for every whole n, where {0} was answered.
+                IEnumerable<Entity>? OnTheUnitCircle()
+                    => Roots(principal + (2 * MathS.pi / MathS.Arg(Base)).InnerSimplified * SolutionParameters.Mint(this + value, "n", MathS.Sets.Z),
+                        MathS.Abs(value).EqualTo(Integer.One), x);
                 if (Base.Evaled is Real { IsPositive: true } || TreeAnalyzer.IsKnown(new Greaterf(Base, Integer.Zero)))
                     return Exponent.Invert(principal, x);
                 var numbers = !Base.Vars.Any() && !value.Vars.Any();
-                // A base of modulus 1 is left as it was: |a| ^ f is 1 for every f.
+                if (!Base.Vars.Any() && Base != Integer.One && Logf.IsRealOverTheReals(Exponent) && IsDecided(MathS.Abs(Base).EqualTo(Integer.One)) == Boolean.True)
+                    return OnTheUnitCircle();
                 if (numbers && (Base.Evaled is not Complex { IsFinite: true, IsZero: false } @base
                                 || Number.Abs(@base) == Integer.One))
                     return Exponent.Invert(principal, x);
@@ -1173,7 +1181,14 @@ namespace AngouriMath
                         return q.CompareTo(At(Low)) is var low && (low < 0 || low == 0 && !LowIn)
                             || q.CompareTo(At(High)) is var high && (high > 0 || high == 0 && !HighIn)
                             || Except is { } except && q.CompareTo(At(except)) == 0;
-                    return angle.Evaled is Complex value && OutsideTheEnds(value);
+                    // Near an end a decimal of the working digits does not tell on which side of it a real angle is.
+                    // https://github.com/asc-community/AngouriMath/issues/3225
+                    return angle.Evaled switch
+                    {
+                        Real when angle.IsConstant => Core.Sets.SetOperators.Order(angle, End(Low)) is -1 || Core.Sets.SetOperators.Order(angle, End(High)) is 1,
+                        Complex value => OutsideTheEnds(value),
+                        _ => false
+                    };
                 }
 
                 /// <summary>
@@ -1616,38 +1631,32 @@ namespace AngouriMath
 
         partial record Arcsinf
         {
-            [ConstantField] private static readonly Complex From = Complex.Create(-MathS.DecimalConst.pi / 2, Real.NegativeInfinity.EDecimal);
-            [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
             // [-pi/2; pi/2]: arcsin(-1) = -pi/2, arcsin(0) = 0, arcsin(1) = pi/2. Off the real line
             // above it at -pi/2 and below it at pi/2: arcsin(-2) = -pi/2 + 1.317i, arcsin(2) = pi/2 - 1.317i.
             [ConstantField] private static readonly PrincipalRange Values = new(-1, true, 1, true, null, 2, true);
             // arcsin(x) = value => x = sin(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 InvertWithin(Values, Argument, MathS.Sin, value, x)
-                ?? (!EntityInBounds(value, From, To) ? Enumerable.Empty<Entity>()
+                ?? (Values.RulesOut(value) ? Enumerable.Empty<Entity>()
                     : value.Evaled is Complex ? Argument.Invert(MathS.Sin(value), x)
                     : InvertOntoTheRange(Values, MathS.Sin, value, x));
         }
 
         partial record Arccosf
         {
-            [ConstantField] private static readonly Complex From = Complex.Create(0, Real.NegativeInfinity.EDecimal);
-            [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi, Real.PositiveInfinity.EDecimal);
             // [0; pi]: arccos(1) = 0, arccos(0) = pi/2, arccos(-1) = pi. Off the real line above it at 0
             // and below it at pi: arccos(2) = 1.317i, arccos(-2) = pi - 1.317i.
             [ConstantField] private static readonly PrincipalRange Values = new(0, true, 1, true, null, 1, true);
             // arccos(x) = value => x = cos(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 InvertWithin(Values, Argument, MathS.Cos, value, x)
-                ?? (!EntityInBounds(value, From, To) ? Enumerable.Empty<Entity>()
+                ?? (Values.RulesOut(value) ? Enumerable.Empty<Entity>()
                     : value.Evaled is Complex ? Argument.Invert(MathS.Cos(value), x)
                     : InvertOntoTheRange(Values, MathS.Cos, value, x));
         }
         
         partial record Arctanf
         {
-            [ConstantField] private static readonly Complex From = Complex.Create(-MathS.DecimalConst.pi / 2, Real.NegativeInfinity.EDecimal);
-            [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
             // (-pi/2; pi/2): arctan(-2) = -1.107, arctan(0) = 0, arctan(2) = 1.107. Off the real line
             // below it at -pi/2 and above it at pi/2: arctan(tan(pi/2 + i)) = pi/2 + i, and
             // arctan(tan(pi/2 - i)) = -pi/2 - i.
@@ -1655,15 +1664,13 @@ namespace AngouriMath
             // arctan(x) = value => x = tan(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 InvertWithin(Values, Argument, MathS.Tan, value, x)
-                ?? (!EntityInBounds(value, From, To) ? Enumerable.Empty<Entity>()
+                ?? (Values.RulesOut(value) ? Enumerable.Empty<Entity>()
                     : value.Evaled is Complex ? Argument.Invert(MathS.Tan(value), x)
                     : InvertOntoTheRange(Values, MathS.Tan, value, x));
         }
 
         partial record Arccotanf
         {
-            [ConstantField] private static readonly Complex From = Complex.Create(-MathS.DecimalConst.pi / 2, Real.NegativeInfinity.EDecimal);
-            [ConstantField] private static readonly Complex To = Complex.Create(MathS.DecimalConst.pi / 2, Real.PositiveInfinity.EDecimal);
             // (-pi/2; pi/2] without 0: arccotan(-2) = -0.464, arccotan(0) = pi/2, arccotan(2) = 0.464.
             // Off the real line as arctan: arccotan(cotan(pi/2 + i)) = pi/2 + i, arccotan(cotan(pi/2 - i))
             // = -pi/2 - i; and only the point 0 is left out, arccotan(cotan(i)) being i.
@@ -1671,7 +1678,7 @@ namespace AngouriMath
             // arccotan(x) = value => x = cotan(value)
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
                 InvertWithin(Values, Argument, MathS.Cotan, value, x)
-                ?? (!EntityInBounds(value, From, To) ? Enumerable.Empty<Entity>()
+                ?? (Values.RulesOut(value) ? Enumerable.Empty<Entity>()
                     : value.Evaled is Complex ? Argument.Invert(MathS.Cotan(value), x)
                     : InvertOntoTheRange(Values, MathS.Cotan, value, x));
         }
@@ -1915,14 +1922,13 @@ namespace AngouriMath
 
         partial record Integralf
         {
+            // An integral without a closed form is not inverted, which leaves the equation unsolved; no roots would claim it
+            // has none, and integral(sqrt(1 + t^4), t, 0, x) = 1 has one near 0.93.
+            // https://github.com/asc-community/AngouriMath/issues/3200
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x) =>
-                Expression.ContainsNode(x)
-                ? Range is { }
-                  ? InnerSimplified is var integrated && integrated != this
-                    ? integrated.Invert(value, x)
-                    : Enumerable.Empty<Entity>()
-                  : Expression.Invert(MathS.Derivative(value, Var), x)
-                : Enumerable.Empty<Entity>();
+                Range is { }
+                ? InnerSimplified is var integrated && integrated != this ? integrated.Invert(value, x) : null
+                : Expression.ContainsNode(x) ? Expression.Invert(MathS.Derivative(value, Var), x) : null;
         }
 
         partial record SumOverSetf
@@ -2058,7 +2064,7 @@ namespace AngouriMath
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
                 if (IsAWholeNumberOffTheRealLine(value))
-                    return InvertInASquare(Argument, value, x, (part, offset) => part + offset, MathS.Sets.Interval(0, true, 1, false));
+                    return InvertInASquare(Argument, value, x, (part, offset) => part + offset, MathS.Sets.Interval(0, true, 1, false), MathS.Sets.Interval(0, true, 1, false));
                 var t = SolutionParameters.Mint(value + Argument, "t", MathS.Sets.Interval(0, true, 1, false));
                 return Argument.Invert(value + t, x)
                     ?.Select(c => c.Provided(
@@ -2081,20 +2087,22 @@ namespace AngouriMath
 
             /// <summary>
             /// The preimages of <paramref name="value"/>, one that <see cref="IsAWholeNumberOffTheRealLine"/>:
-            /// where <paramref name="argument"/> is <c>value</c> moved by <c>t + i s</c>, for <c>t</c> and
-            /// <c>s</c> each in <paramref name="offsets"/>.
+            /// where <paramref name="argument"/> is <c>value</c> moved by <c>t + i s</c>, for <c>t</c> in
+            /// <paramref name="realOffsets"/> and <c>s</c> in <paramref name="imaginaryOffsets"/>.
             /// </summary>
             internal static IEnumerable<Entity>? InvertInASquare(
-                Entity argument, Entity value, Entity x, System.Func<Entity, Entity, Entity> move, Set.Interval offsets)
+                Entity argument, Entity value, Entity x, System.Func<Entity, Entity, Entity> move, Set.Interval realOffsets, Set.Interval imaginaryOffsets)
             {
-                var t = SolutionParameters.Mint(value + argument, "t", offsets);
-                var s = SolutionParameters.Mint(value + argument + t, "s", offsets);
-                Entity Within(Entity offset)
-                    => offset.In(MathS.Sets.R)
-                        & (offsets.LeftClosed ? new GreaterOrEqualf(offset, offsets.Left) : new Greaterf(offset, offsets.Left))
-                        & new Lessf(offset, offsets.Right);
-                return argument.Invert(move(value, t + MathS.i * s), x)?.Select(c => c.Provided(Within(t) & Within(s)));
+                var t = SolutionParameters.Mint(value + argument, "t", realOffsets);
+                var s = SolutionParameters.Mint(value + argument + t, "s", imaginaryOffsets);
+                return argument.Invert(move(value, t + MathS.i * s), x)?.Select(c => c.Provided(Within(t, realOffsets) & Within(s, imaginaryOffsets)));
             }
+
+            /// <summary>That <paramref name="offset"/> is a real number in <paramref name="offsets"/>, written as comparisons.</summary>
+            internal static Entity Within(Entity offset, Set.Interval offsets)
+                => offset.In(MathS.Sets.R)
+                    & (offsets.LeftClosed ? new GreaterOrEqualf(offset, offsets.Left) : new Greaterf(offset, offsets.Left))
+                    & (offsets.RightClosed ? new LessOrEqualf(offset, offsets.Right) : new Lessf(offset, offsets.Right));
         }
 
         partial record Ceilf
@@ -2105,7 +2113,7 @@ namespace AngouriMath
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
                 if (Floorf.IsAWholeNumberOffTheRealLine(value))
-                    return Floorf.InvertInASquare(Argument, value, x, (part, offset) => part - offset, MathS.Sets.Interval(0, true, 1, false));
+                    return Floorf.InvertInASquare(Argument, value, x, (part, offset) => part - offset, MathS.Sets.Interval(0, true, 1, false), MathS.Sets.Interval(0, true, 1, false));
                 var t = SolutionParameters.Mint(value + Argument, "t", MathS.Sets.Interval(0, true, 1, false));
                 return Argument.Invert(value - t, x)
                     ?.Select(c => c.Provided(
@@ -2118,22 +2126,26 @@ namespace AngouriMath
 
         partial record Roundf
         {
-            // round(f(x)) = value, solvable only for integer value, and then f(x) lies in
-            // [value - 1/2, value + 1/2] -- closed at whichever end keeps the tie going to
-            // the even integer, which depends on the parity of value. Rather than encode
-            // that, the parameter covers the open interval and the two endpoints are left
-            // out: every point named is a solution, which is the direction that matters.
+            // round(f(x)) = value, solvable only for a whole value, and then f(x) lies between
+            // value - 1/2 and value + 1/2. A tie goes to the even neighbour, round(3/2) = 2 and
+            // round(5/2) = 2, so both ends are preimages of an even value and neither of an odd
+            // one. A value with a name in it has its ends where it is even.
             private protected override IEnumerable<Entity>? InvertNode(Entity value, Entity x)
             {
-                if (Floorf.IsAWholeNumberOffTheRealLine(value))
-                    return Floorf.InvertInASquare(Argument, value, x, (part, offset) => part + offset, MathS.Sets.Interval(Rational.Create(-1, 2), false, Rational.Create(1, 2), false));
-                var t = SolutionParameters.Mint(value + Argument, "t", MathS.Sets.Interval(Rational.Create(-1, 2), false, Rational.Create(1, 2), false));
-                return Argument.Invert(value + t, x)
-                    ?.Select(c => c.Provided(
-                        value.In(MathS.Sets.Z)
-                        & t.In(MathS.Sets.R)
-                        & new Greaterf(t, Rational.Create(-1, 2))
-                        & new Lessf(t, Rational.Create(1, 2))));
+                if (Floorf.IsAWholeNumberOffTheRealLine(value) && value.Evaled is Complex { RealPart: Integer re, ImaginaryPart: Integer im })
+                    return Floorf.InvertInASquare(Argument, value, x, (part, offset) => part + offset, Offsets(re), Offsets(im));
+                var offsets = Offsets(value);
+                var t = SolutionParameters.Mint(value + Argument, "t", offsets);
+                var within = Floorf.Within(t, offsets);
+                if (value.Evaled is not Number)
+                    within &= (value / 2).In(MathS.Sets.Z) | (new Greaterf(t, offsets.Left) & new Lessf(t, offsets.Right));
+                return Argument.Invert(value + t, x)?.Select(c => c.Provided(value.In(MathS.Sets.Z) & within));
+
+                static Set.Interval Offsets(Entity value)
+                {
+                    var closed = value.Evaled is not Integer whole || whole.EInteger.IsEven;
+                    return MathS.Sets.Interval(Rational.Create(-1, 2), closed, Rational.Create(1, 2), closed);
+                }
             }
         }
 

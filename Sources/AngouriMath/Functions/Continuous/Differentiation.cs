@@ -1767,9 +1767,12 @@ namespace AngouriMath
         /// written only where <c>u</c> can be 0 on an interval, which a modulus, a maximum or a step in it does:
         /// <c>max(x, |x|)</c> is <c>x</c> for a positive <c>x</c>, where the difference of the two is 0 throughout.
         /// https://github.com/asc-community/AngouriMath/issues/3120
+        /// A <c>u</c> that is 0 for every value of the variable has no corner: <c>max(2 x - x, x)</c> is <c>x</c>, and the
+        /// condition that the two differ held nowhere.
         /// </summary>
         private static Entity OffACorner(Entity argument, Entity derivative, Variable variable)
-            => Or(!argument.EqualTo(Integer.Zero),
+            => MayBeConstantIn(argument, variable) && IdenticallyZero(argument, variable) is { } ? Boolean.True
+            : Or(!argument.EqualTo(Integer.Zero),
                 argument.AnyNode(node => IsPiecewiseIn(node, variable) || IsAStepIn(node, variable))
                 && derivative.InnerSimplified is var inner && !inner.AnyNode(static node => node is Derivativef)
                     ? inner.EqualTo(Integer.Zero) : Boolean.False);
@@ -2240,6 +2243,10 @@ namespace AngouriMath
             protected override Entity InnerDifferentiate(Variable variable) =>
                 Divisor.ContainsNode(variable)
                     ? new Derivativef(this, variable, 1)
+                    // A dividend that does not vary stays where it is, on a jump or off one: floor(x) mod 2 is 0
+                    // throughout (2, 3), and (x - x) mod 2 everywhere.
+                    : MayBeConstantIn(Dividend, variable) && IdenticallyZero(Dividend.DerivativeOver(variable), variable) is { } zero
+                    ? DomainCondition is var defined && defined == Boolean.True ? zero : zero.Provided(defined)
                     : Dividend.DerivativeOver(variable).Provided(!(Dividend / Divisor).InnerSimplified.In(MathS.Sets.Z));
         }
 

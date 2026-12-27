@@ -183,7 +183,7 @@ namespace AngouriMath.Functions.Algebra
         /// <summary>
         /// <paramref name="expr"/> with each <c>floor</c>, <c>ceil</c>, <c>round</c> and <c>sgn</c> of
         /// <paramref name="x"/> whose limit from <paramref name="side"/> is a whole number put
-        /// in as that number. Each takes only whole values, so where it has a limit it takes
+        /// in as that number, the sign only where its argument is real. Each takes only whole values, so where it has a limit it takes
         /// that value on the whole of some interval on that side: the substitution is exact
         /// there, and not an approximation. Without it, <c>floor(x) ^ x</c> at 0+ was read as
         /// the form 0^0 and answered 1 through <c>e ^ (x ln(floor(x)))</c>, where on (0, 1) it
@@ -379,8 +379,13 @@ namespace AngouriMath.Functions.Algebra
             var aZeroPutIn = false;
             var stepped = expr.Replace(node =>
             {
+                // The sign of a real number is a step, and that of a complex one, z/abs(z), moves with it: sgn(1 + i/x) tends
+                // to 1 and is not 1, and its power to x tends to e^i. A sign that is the whole expression is its limit still.
+                // https://github.com/asc-community/AngouriMath/issues/3204
                 if (node is Floorf or Ceilf or Roundf or Signumf
                     && node.ContainsNode(x)
+                    && (node is not Signumf(var signed) || ReferenceEquals(node, expr) || MathS.Settings.Codomain.Value is Core.Domain.Real
+                        || HoldsNear(Functions.TreeAnalyzer.WhereReal(signed, x), x, dest, side) is true || Entity.IsRealNear(signed, x, dest, side))
                     && (node.ComputeLimitDivideEtImpera(x, dest, side) ?? WholeLimitOfAStep(node, x, dest, side)) is { } limit
                     && limit.Evaled is Integer whole)
                 {
@@ -531,7 +536,11 @@ namespace AngouriMath.Functions.Algebra
                     aSideIsUndecided = true;
                     return null;
                 }
-                var agree = fromLeft == fromRight || ExpressionNumerical.AreEqual(fromLeft, fromRight);
+                if (SidesAgree(fromLeft, fromRight) is not { } agree)
+                {
+                    aSideIsUndecided = true;
+                    return null;
+                }
                 // Off the real functions, sides that agree on a finite value are not a two-sided limit: over the
                 // complex numbers that is the limit from every direction, which two real sides do not establish
                 // (https://github.com/asc-community/AngouriMath/issues/720, recorded in
@@ -585,18 +594,26 @@ namespace AngouriMath.Functions.Algebra
             Entity? Decided(Entity? limit, ApproachFrom side)
                 => limit is { } && IsAnIndeterminateForm(limit)
                    && (limit.Nodes.Any(static node => node is Complex { IsFinite: false, IsNaN: false })
+                       // Nor are there values beside the point to read of an integral that does not close.
+                       // https://github.com/asc-community/AngouriMath/issues/3202
+                       || limit.Nodes.Any(IsZeroOverZero) && expr.Nodes.Any(node => node is Integralf && node.ContainsNode(x))
                        || (promoting
                            ? IsRealBeside(expr, x, dest, side)
                              || expr.Vars.Any(symbol => symbol != x) && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest)
                              || limit.Nodes.Any(IsAPole) && IsRealBeside(expr, x, dest, side, orAnInfinity: true)
-                           : limit.Nodes.Any(static node => node is Divf(var above, var below)
-                                                            && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
-                                                            || node is Powf(var @base, var exponent)
-                                                            && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true })
+                             || limit.Nodes.Any(IsZeroOverZero) && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest, orWithoutSymbols: true)
+                           : limit.Nodes.Any(IsZeroOverZero)
                              && HasAValueBeside(expr, x, dest, side) && !SidesDifferByValue(expr, x, dest)
                              || limit.Nodes.Any(IsAPole)
                              || limit.Nodes.Any(IsAPoleOfASymbol) && !SidesDifferByValue(expr, x, dest)))
                     ? null : limit;
+
+            // Read as a real function because a constant off the real line counts as the same on each side, one can stop at 0 / 0
+            // with values beside the point that are not real: (sgn(1 + i x) - 1) / x at 0 is i from each side.
+            // https://github.com/asc-community/AngouriMath/issues/3204
+            static bool IsZeroOverZero(Entity node)
+                => node is Divf(var above, var below) && above.Evaled is Complex { IsZero: true } && below.Evaled is Complex { IsZero: true }
+                   || node is Powf(var @base, var exponent) && @base.Evaled is Complex { IsZero: true } && exponent.Evaled is Complex { IsZero: true };
 
             // a / 0, a pole wherever a is not 0: a / (1 - cos(x)) at 0 stops there from each side. Both sides of it are left
             // unevaluated asked alone, and the two-sided limit was NaN. That of (x + a) / sin(x) stops there too and has
@@ -618,27 +635,30 @@ namespace AngouriMath.Functions.Algebra
         /// <summary>
         /// Whether <paramref name="expr"/> has a finite value, real or not, at two points on <paramref name="side"/>
         /// of a finite <paramref name="dest"/>, 10^-6 and 10^-9 away, with every other symbol read as one generic
-        /// number. A witness only: a side it finds a value on is left undecided, never answered.
+        /// number, of which a small and a larger are tried: e^(x^a / sin(x)) at 0 is past the reach of the evaluation
+        /// for a = 0.37 and tends to 1 for a = 4.7. A witness only: a side it finds a value on is left undecided, never
+        /// answered.
         /// https://github.com/asc-community/AngouriMath/issues/2667
+        /// https://github.com/asc-community/AngouriMath/issues/3211
         /// </summary>
         private static bool HasAValueBeside(Entity expr, Variable x, Entity dest, ApproachFrom side)
         {
             if (side is ApproachFrom.BothSides || dest.Evaled is Number { IsFinite: false })
                 return false;
-            var generic = Rational.Create(3719, 10000);
-            var reading = expr;
-            var at = dest;
-            foreach (var other in expr.Vars.Concat(dest.Vars).Where(v => v != x).Distinct().ToList())
-            {
-                reading = reading.Substitute(other, generic);
-                at = at.Substitute(other, generic);
-            }
-            if (at.Evaled is not Complex { IsFinite: true } point)
-                return false;
             var sign = side is ApproachFrom.Left ? -1 : 1;
-            return ValueAt(Rational.Create(sign, 1_000_000)) && ValueAt(Rational.Create(sign, 1_000_000_000));
-            bool ValueAt(Rational offset)
-                => reading.Substitute(x, point + offset).Evaled is Complex { IsFinite: true, IsNaN: false };
+            var symbols = expr.Vars.Concat(dest.Vars).Where(v => v != x).Distinct().ToList();
+            return HasOneWith(Rational.Create(3719, 10000)) || symbols.Count > 0 && HasOneWith(Rational.Create(47119, 10000));
+
+            bool HasOneWith(Rational generic)
+            {
+                var (reading, at) = (expr, dest);
+                foreach (var other in symbols)
+                    (reading, at) = (reading.Substitute(other, generic), at.Substitute(other, generic));
+                return at.Evaled is Complex { IsFinite: true } point
+                       && ValueAt(Rational.Create(sign, 1_000_000)) && ValueAt(Rational.Create(sign, 1_000_000_000));
+                bool ValueAt(Rational offset)
+                    => reading.Substitute(x, point + offset).Evaled is Complex { IsFinite: true, IsNaN: false };
+            }
         }
 
         /// <summary>
@@ -1153,8 +1173,12 @@ namespace AngouriMath.Functions.Algebra
             if (limitMemo is { } memo && memo.TryGetValue(key, out var known))
                 return known;
             var enclosingPartsWithoutAValue = partsWithoutAValue;
-            if (Entity.limitsBeingTaken == 0)
+            var isTheOutermost = Entity.limitsBeingTaken == 0;
+            if (isTheOutermost)
+            {
                 partsWithoutAValue = HasAPartWithNoValueAnywhere(expr, x);
+                conditionsLeftOut = null;
+            }
             // Past the decimals' range a limit reads the 0 or the infinity a value rounds to.
             // https://github.com/asc-community/AngouriMath/issues/2851
             Entity? found;
@@ -1170,6 +1194,12 @@ namespace AngouriMath.Functions.Algebra
             {
                 Entity.limitsBeingTaken--;
                 partsWithoutAValue = enclosingPartsWithoutAValue;
+            }
+            if (isTheOutermost && conditionsLeftOut is { } leftOut)
+            {
+                conditionsLeftOut = null;
+                if (found is { })
+                    found = WhereItIsTheLimit(found, leftOut, expr, x, dest, side);
             }
             if (found is { } && limitMemo is { } store && found.Evaled != MathS.NaN)
                 store[key] = found;
@@ -1601,9 +1631,13 @@ namespace AngouriMath.Functions.Algebra
                     // agrees with anything there: (x^2 - x)^(x - 1) at 0 was +oo from the left and 0^(-1) from the
                     // right, where the base is negative and the power not real, and the two "agreed" on +oo.
                     // https://github.com/asc-community/AngouriMath/issues/2693
-                    if (fromLeft.Evaled != MathS.NaN && fromRight.Evaled != MathS.NaN
-                        && ExpressionNumerical.AreEqual(fromLeft, fromRight))
-                        return AnInfinityAgreedOffTheRealLine(fromLeft) ? null : fromLeft;
+                    if (fromLeft.Evaled != MathS.NaN && fromRight.Evaled != MathS.NaN)
+                    {
+                        if (SidesAgree(fromLeft, fromRight) is not { } agree)
+                            return null;
+                        if (agree)
+                            return AnInfinityAgreedOffTheRealLine(fromLeft) ? null : fromLeft;
+                    }
                     // Nor do two sides differ where one of them is an infinity its values do not point along: that side
                     // is not settled. sin(arctan(i + (1 + i) x)) at 0 tends along e^(5 pi i/8) from the left and
                     // e^(pi i/8) from the right, and each was read as +ooi.

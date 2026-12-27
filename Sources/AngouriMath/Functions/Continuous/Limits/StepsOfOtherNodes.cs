@@ -37,6 +37,10 @@ namespace AngouriMath.Functions.Algebra
         /// <summary>Whether <paramref name="node"/> may jump at some <paramref name="x"/>, besides the steps and signs.</summary>
         private static bool MayJump(Entity node, Variable x) => IsAStepOfItsOwn(node, x) || IsReadAtWholeNumbers(node, x);
 
+        /// <summary>Whether some node of <paramref name="expr"/> may jump at some <paramref name="x"/>, a floor or a sign among them.</summary>
+        internal static bool HasAStep(Entity expr, Variable x)
+            => expr.Nodes.Any(node => node is Floorf or Ceilf or Roundf or Signumf && node.ContainsNode(x) || MayJump(node, x));
+
         /// <summary>
         /// <paramref name="expr"/> with each node <see cref="IsAStepOfItsOwn"/> reads written as the expression it is on
         /// the whole of an interval on <paramref name="side"/> of <paramref name="dest"/>, where that is decided:
@@ -128,7 +132,9 @@ namespace AngouriMath.Functions.Algebra
                 return MathS.NaN;
             if (fromTheLeft is null || fromTheRight is null || fromTheLeft.Evaled.IsNaN || fromTheRight.Evaled.IsNaN)
                 return null;
-            if (fromTheLeft == fromTheRight || ExpressionNumerical.AreEqual(fromTheLeft, fromTheRight))
+            if (SidesAgree(fromTheLeft, fromTheRight) is not { } agree)
+                return null;
+            if (agree)
                 return fromTheLeft;
             return AgreeForSomeParameters(fromTheLeft, fromTheRight) ? null : MathS.NaN;
 

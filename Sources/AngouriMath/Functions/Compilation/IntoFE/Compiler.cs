@@ -49,6 +49,8 @@ namespace AngouriMath
                     hyperbolic.Argument.InnerCompile(compiler);
                     compiler.Instructions.Add(new(InstructionType.CALL_HYPERBOLIC, (int)hyperbolic.Function));
                 }
+                else if (Core.Compilation.ConstantJump.ValueOf(this) is { } value)
+                    value.InnerCompile(compiler);
                 else
                     CompileNode(compiler);
                 if (cacheLine < 0) // If cache doesn't store this entity, cacheLine will be uninitialized = 0

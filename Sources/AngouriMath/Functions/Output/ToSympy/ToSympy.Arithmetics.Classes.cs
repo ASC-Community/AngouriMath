@@ -251,14 +251,25 @@ namespace AngouriMath
             /// the tie case -- when the fractional part is a half and the candidate is odd,
             /// step down to the even neighbour -- and was checked against SymPy's own
             /// `Rational.round()` on ties, non-ties and negatives.
+            ///
+            /// SymPy's floor and frac take the real and the imaginary part apart, as round does here, and adding
+            /// 1/2 moves the real part only: at sqrt(-7/2), 1.87 i, that is i and round is 2 i. So an argument
+            /// not known to be real is rounded in its two parts.
             /// </remarks>
             internal override string ToSymPy()
             {
                 var arg = Argument.ToSymPy();
-                var candidate = $"sympy.floor({arg} + sympy.Rational(1, 2))";
-                return $"sympy.Piecewise(({candidate} - 1, "
-                     + $"sympy.Eq(sympy.frac({arg}), sympy.Rational(1, 2)) & sympy.Eq(sympy.Mod({candidate}, 2), 1)), "
-                     + $"({candidate}, True))";
+                return Argument.Evaled is Number.Real || Functions.TreeAnalyzer.IsKnownToBeReal(Argument)
+                    ? OfAReal(arg)
+                    : $"({OfAReal($"sympy.re({arg})")} + sympy.I * {OfAReal($"sympy.im({arg})")})";
+
+                static string OfAReal(string arg)
+                {
+                    var candidate = $"sympy.floor({arg} + sympy.Rational(1, 2))";
+                    return $"sympy.Piecewise(({candidate} - 1, "
+                         + $"sympy.Eq(sympy.frac({arg}), sympy.Rational(1, 2)) & sympy.Eq(sympy.Mod({candidate}, 2), 1)), "
+                         + $"({candidate}, True))";
+                }
             }
         }
 

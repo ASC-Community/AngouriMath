@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using AngouriMath.Extensions;
 using Xunit;
 
 namespace AngouriMath.Mcp.Tests;
@@ -122,6 +123,20 @@ public sealed class ToolsTest
     public void ADefiniteIntegralIsExact() =>
         Assert.Equal("22/7 - pi", Mcp.Call("am_integrate",
             """{"expression":"x^6-4*x^5+5*x^4-4*x^2+4-4/(1+x^2)","variable":"x","from":"0","to":"1"}""").Field("definite_value"));
+
+    // The antiderivative jumps where the integrand is continuous, or the integrand has a pole. F(to) - F(from) was 0 for the first two, and -2 for the third.
+    [Theory]
+    [InlineData("1/(2+cos(x))", "0", "2*pi", "2/3 * sqrt(3) * pi")]
+    [InlineData("sin(x/2)^2/(5/4+sin(3*x/2))", "-3*pi", "5*pi", "16.7551608191455639384")]
+    [InlineData("1/x^2", "-1", "1", "+oo")]
+    [InlineData("1/x^2", "1", "2", "1/2")]
+    [InlineData("x^2", "a", "b", "(b ^ 3 - a ^ 3) / 3")]
+    public void ADefiniteIntegralIsNotOnlyADifference(string integrand, string from, string to, string value)
+    {
+        var answer = Mcp.Call("am_integrate", $$"""{"expression":"{{integrand}}","variable":"x","from":"{{from}}","to":"{{to}}"}""");
+        var definite = answer.Field("definite_value")!.ToEntity();
+        Assert.StartsWith(value, value.Length > 20 ? definite.EvalNumerical().RealPart.Stringize() : definite.Stringize());
+    }
 
     [Theory]
     [InlineData("sin(x)/x", "0", "1")]

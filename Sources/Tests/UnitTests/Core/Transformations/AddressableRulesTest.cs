@@ -130,7 +130,7 @@ namespace AngouriMath.Tests.Core.Transformations
             "{ 1, 2 } setsubtract { 1, 2 }", "{ 1, 2 } intersect ({ 3 } unionwith { 4 })",
             "x in { 1 }", "x in [0; 1]", "[-oo; +oo]",
             // PhiFunction
-            "phi(2 ^ x)", "phi(3 ^ y)",
+            "phi(2 ^ 5)", "phi(3 ^ 2)",
             // NormalTrigonometricForm and CollapseTrigonometricFunctions
             "tan(x)", "cotan(x)", "sec(x)", "csc(x)", "1 / sin(x)", "cos(x) / sin(x)",
             // Factorization

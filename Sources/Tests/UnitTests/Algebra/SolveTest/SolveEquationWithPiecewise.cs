@@ -18,12 +18,12 @@ namespace AngouriMath.Tests.Algebra
         [Theory]
         [InlineData("piecewise((x + 2)2 provided y > 0, (x + 1)2 provided y = 0, x2 provided y < 0) = 9",
             "1 provided y > 0", "-5 provided y > 0", 
-            "2 provided y = 0 and not y > 0", "-4 provided y = 0 and not y > 0",
-            "3 provided y < 0 and (not y > 0 and not y = 0)", "-3 provided y < 0 and (not y > 0 and not y = 0)")]
+            "2 provided y = 0 and (not y > 0 or not y in RR)", "-4 provided y = 0 and (not y > 0 or not y in RR)",
+            "3 provided y < 0 and ((not y > 0 or not y in RR) and not y = 0)", "-3 provided y < 0 and ((not y > 0 or not y in RR) and not y = 0)")]
         [InlineData("9 = piecewise((x + 2)2 provided y > 0, (x + 1)2 provided y = 0, x2 provided y < 0)",
             "1 provided y > 0", "-5 provided y > 0", 
-            "2 provided y = 0 and not y > 0", "-4 provided y = 0 and not y > 0",
-            "3 provided y < 0 and (not y > 0 and not y = 0)", "-3 provided y < 0 and (not y > 0 and not y = 0)")]
+            "2 provided y = 0 and (not y > 0 or not y in RR)", "-4 provided y = 0 and (not y > 0 or not y in RR)",
+            "3 provided y < 0 and ((not y > 0 or not y in RR) and not y = 0)", "-3 provided y < 0 and ((not y > 0 or not y in RR) and not y = 0)")]
         [InlineData("((x + 2)2 provided y > 0) = 9 or ((x + 1)2 provided y = 0) = 9 or (x2 provided y < 0) = 9",
             "1 provided y > 0", "-5 provided y > 0",
             "2 provided y = 0", "-4 provided y = 0",

@@ -969,13 +969,15 @@ internal static class Tools
                 verified = null;
             }
 
-            // The definite value is evaluated from the SAME antiderivative that was just
-            // verified, rather than asked for separately — so the verification covers it.
+            // The library's own definite integral, not F(to) - F(from): the antiderivative can jump
+            // where the integrand is continuous. 2/sqrt(3) * arctan(tan(x/2)/sqrt(3)) differentiates to
+            // 1/(2 + cos(x)), and over a whole period its difference is 0.
             Entity? definite = null;
             if (lower is not null && upper is not null)
             {
-                var bare = Numeric.Strip(tidy);
-                definite = Catalogue.Simplify.Apply(Catalogue.Substitute.Apply(bare, v, upper) - Catalogue.Substitute.Apply(bare, v, lower));
+                var between = e.Integrate(v, lower, upper);
+                if (!Guard.IsDeclined(between.Stringize()))
+                    definite = Catalogue.Simplify.Apply(between);
             }
 
             // Only where the exact route came back with nothing to show. A NaN definite
@@ -1012,11 +1014,9 @@ internal static class Tools
                 response["definite_value"] = definite.Stringize();
                 response["definite_latex"] = Catalogue.Latex.Ask(definite);
                 response["definite_caveat"] =
-                    "Computed as F(to) - F(from) from the verified antiderivative. That is " +
-                    "only valid when the integrand is continuous across the whole interval — " +
-                    "it will happily return a finite, wrong number for something like " +
-                    "1/x^2 across zero. Check for a singularity between the limits yourself, " +
-                    "or ask am_domain_check.";
+                    "Exact, and worked out for this interval, with the poles of the integrand and the " +
+                    "jumps of the antiderivative between the limits taken into account. 'verified' is " +
+                    "about the antiderivative only.";
             }
 
             if (r.Item4 is { } q)

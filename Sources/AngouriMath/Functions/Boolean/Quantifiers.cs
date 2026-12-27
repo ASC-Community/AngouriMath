@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Linq;
 using AngouriMath.Core;
 using AngouriMath.Core.Exceptions;
+using AngouriMath.Core.Sets;
 using PeterO.Numbers;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
@@ -291,9 +292,11 @@ namespace AngouriMath.Functions.Boolean
             // A comparison of two polynomials that differ by a number says the same of every
             // member: x^2 + 1 > x^2 is 1 > 0 at each, which is what the witness term x^2 + 1 asks.
             // Polynomials only, which are defined at every member: 1/x + 1 > 1/x is not 1 > 0 at 0.
+            // And only where they are real there: i + 1 > i compares nothing and has no value.
+            // https://github.com/asc-community/AngouriMath/issues/3209
             if (body is Greaterf or Lessf or GreaterOrEqualf or LessOrEqualf
                 && body is IBinaryNode { NodeFirstChild: var greater, NodeSecondChild: var lesser }
-                && DefinedEverywhere(greater) && DefinedEverywhere(lesser)
+                && WithinReals(set) && IsRealEverywhere(greater) && IsRealEverywhere(lesser)
                 && (greater - lesser).Expand().InnerSimplified(isExact) is Real { IsFinite: true } gap)
             {
                 var holds = body switch
@@ -331,7 +334,7 @@ namespace AngouriMath.Functions.Boolean
                 // whole coefficients repeats with the modulus, so the residues decide it:
                 // forall n in ZZ : 6 divides n^3 + 5 n is six cases. Sullivan and Mackey's "case
                 // analysis over the classes" (Ex 6.5.14).
-                if (Period(body, x, integers) is { } period && period.CompareTo(EInteger.FromInt32(LargestPeriod)) <= 0)
+                if (Period(body, x, integers, isExact) is { } period && period.CompareTo(EInteger.FromInt32(LargestPeriod)) <= 0)
                 {
                     by = ($"the statement repeats modulo {period}, so its {period} residues decide it", "decide");
                     return OverResidues(kind, x, integers, body, period, isExact);
@@ -404,10 +407,10 @@ namespace AngouriMath.Functions.Boolean
                     : "two members at which the body is true", "exact ⟨_, by decide⟩");
                 return byWitness;
             }
-            if (BySolving(kind, x, set, body) is { } bySolving)
+            if (BySolving(kind, x, set, body, isExact) is { } bySolving)
             {
                 by = bySolving is not Entity.Boolean
-                    ? ("the body holds exactly at its listed solutions, so there is a member where it holds exactly when one of them is a member", "exists_eq_left")
+                    ? ("the body holds exactly at its solutions, so the statement is that one of the listed ones is a member, or a condition on the names an equation can vanish at", "exists_eq_left")
                     : ((kind, bySolving == Entity.Boolean.True) switch
                     {
                         (Kind.All, true) => "the negation of the body has no solution in the set",
@@ -434,15 +437,18 @@ namespace AngouriMath.Functions.Boolean
             return null;
         }
 
-        /// <summary>Whether the expression is a polynomial in its names, and so has a value wherever they do.</summary>
-        private static bool DefinedEverywhere(Entity expression)
+        /// <summary>
+        /// Whether the expression is a polynomial with real coefficients in its names, and so has a real value
+        /// wherever they do.
+        /// </summary>
+        private static bool IsRealEverywhere(Entity expression)
             => expression switch
             {
-                Number or Variable => true,
-                Sumf(var a, var b) => DefinedEverywhere(a) && DefinedEverywhere(b),
-                Minusf(var a, var b) => DefinedEverywhere(a) && DefinedEverywhere(b),
-                Mulf(var a, var b) => DefinedEverywhere(a) && DefinedEverywhere(b),
-                Powf(var @base, Integer { IsNegative: false }) => DefinedEverywhere(@base),
+                Real { IsFinite: true } or Variable => true,
+                Sumf(var a, var b) => IsRealEverywhere(a) && IsRealEverywhere(b),
+                Minusf(var a, var b) => IsRealEverywhere(a) && IsRealEverywhere(b),
+                Mulf(var a, var b) => IsRealEverywhere(a) && IsRealEverywhere(b),
+                Powf(var @base, Integer { IsNegative: false }) => IsRealEverywhere(@base),
                 _ => false,
             };
 
@@ -561,8 +567,9 @@ namespace AngouriMath.Functions.Boolean
                 ProofRecording.Rollback(tried);
             if (atLeast is Entity.Boolean or Providedf)
                 ProofRecording.AddBelow(body.Substitute(x, least), $"the base case, at {least}, by evaluation", "decide", atLeast);
+            // The least member is one only where the set has any: [1; n] has none for n = 0.
             if (atLeast == Entity.Boolean.False)
-                return Entity.Boolean.False;
+                return Closed(Kind.All, set, atLeast);
             if (Truth(atLeast) is not { } baseCondition)
                 return null;
             var next = x + Integer.One;
@@ -699,8 +706,9 @@ namespace AngouriMath.Functions.Boolean
             var atLeast = body.Substitute(x, least).InnerSimplified(isExact);
             if (atLeast is Entity.Boolean)
                 ProofRecording.AddBelow(body.Substitute(x, least), $"the base case, at {least}, by evaluation", "decide", atLeast);
+            // The least member is one only where the set has any: [1; n] has none for n = 0.
             if (atLeast == Entity.Boolean.False)
-                return Entity.Boolean.False;
+                return Closed(Kind.All, set, atLeast);
             if (atLeast != Entity.Boolean.True)
                 return null;
             // Read off the shape first: 3^(-t - 1) + t^3 is positive on ZZ* term by term.
@@ -790,20 +798,48 @@ namespace AngouriMath.Functions.Boolean
                         (Signum.Positive, Signum.Positive) => Signum.Positive,
                         _ => Signum.NonNegative,
                     };
-                // A positive base to any real power; the exponent is real where it mentions
-                // nothing but x, which ranges over whole numbers.
-                case Powf(var @base, var exponent) when exponent.Vars.All(v => v == x):
+                // A positive base to any real power, where the power is real: 3^(i pi x / ln(3)) is -1 at 1,
+                // and 2^(1/(x - 1)) has no value there. https://github.com/asc-community/AngouriMath/issues/3201
+                case Powf(var @base, var exponent):
                     return Sign(@base, x, set, isExact) switch
                     {
-                        Signum.Positive => Signum.Positive,
+                        Signum.Positive when IsRealAtEveryMember(exponent, x, set, isExact) => Signum.Positive,
                         Signum.NonNegative when exponent.Evaled is Integer { IsNegative: false } => Signum.NonNegative,
-                        _ => exponent.Evaled is Integer { EInteger.IsEven: true } && @base.Vars.All(v => v == x) ? Signum.NonNegative : null,
+                        _ => exponent.Evaled is Integer { EInteger.IsEven: true, IsNegative: false } && IsRealAtEveryMember(@base, x, set, isExact) ? Signum.NonNegative : null,
                     };
                 case Factorialf(var argument) when argument.Vars.All(v => v == x) && IsWholePolynomial(argument):
                     return Sign(argument, x, set, isExact) is not null ? Signum.Positive : null;
                 default:
                     return SignOfPolynomial(expr, x, set, isExact);
             }
+        }
+
+        /// <summary>
+        /// Whether the expression has a real value at every member of the set, read off its shape. It mentions
+        /// nothing but <paramref name="x"/>, a divisor in it has a sign, a root is of something that is not
+        /// negative, and a logarithm of something positive.
+        /// </summary>
+        private static bool IsRealAtEveryMember(Entity expr, Variable x, Set set, bool isExact)
+        {
+            bool IsReal(Entity part) => IsRealAtEveryMember(part, x, set, isExact);
+            bool IsPositive(Entity part) => Sign(part, x, set, isExact) == Signum.Positive;
+            if (!expr.ContainsNode(x))
+                return expr.Evaled is Real { IsFinite: true };
+            return expr switch
+            {
+                Variable => WithinReals(set),
+                Sumf(var a, var b) => IsReal(a) && IsReal(b),
+                Minusf(var a, var b) => IsReal(a) && IsReal(b),
+                Mulf(var a, var b) => IsReal(a) && IsReal(b),
+                Divf(var a, var b) => IsReal(a) && IsReal(b) && (IsPositive(b) || IsPositive((-b).InnerSimplified)),
+                Powf(var @base, Integer { IsNegative: false }) => IsReal(@base),
+                Powf(var @base, var exponent) => IsReal(exponent)
+                    && (IsPositive(@base) || exponent.Evaled is Real { IsPositive: true } && Sign(@base, x, set, isExact) == Signum.NonNegative),
+                Logf(var @base, var antilogarithm) => @base.Evaled is Real { IsPositive: true, IsFinite: true } and not Integer(1) && IsPositive(antilogarithm),
+                Factorialf => IsPositive(expr),
+                Sinf or Cosf or Arctanf or Absf or Signumf or Floorf or Ceilf or Roundf => IsReal(expr.DirectChildren[0]),
+                _ => false,
+            };
         }
 
         /// <summary>
@@ -1134,7 +1170,7 @@ namespace AngouriMath.Functions.Boolean
             var modulus = EInteger.One;
             if (past.ContainsNode(x))
             {
-                if (Period(past, x, (SpecialSet)MathS.Sets.Z) is not { } period || period.CompareTo(EInteger.FromInt32(LargestPeriod)) > 0)
+                if (Period(past, x, (SpecialSet)MathS.Sets.Z, isExact) is not { } period || period.CompareTo(EInteger.FromInt32(LargestPeriod)) > 0)
                     return null;
                 modulus = period;
             }
@@ -1181,27 +1217,27 @@ namespace AngouriMath.Functions.Boolean
         /// with whole coefficients, joined by the connectives; the least common multiple of the
         /// parts' periods.
         /// </summary>
-        private static EInteger? Period(Entity body, Variable x, SpecialSet set)
+        private static EInteger? Period(Entity body, Variable x, SpecialSet set, bool isExact)
         {
             switch (body)
             {
                 case Entity.Boolean:
                     return EInteger.One;
                 case Dividesf(Integer divisor, var dividend):
-                    return divisor.EInteger.IsZero ? null : PeriodModulo(dividend, divisor.EInteger.Abs(), x, set);
+                    return divisor.EInteger.IsZero ? null : PeriodModulo(dividend, divisor.EInteger.Abs(), x, set, isExact);
                 case Congruentf(var left, var right, Integer modulus):
-                    return modulus.EInteger.IsZero ? null : PeriodModulo(left - right, modulus.EInteger.Abs(), x, set);
+                    return modulus.EInteger.IsZero ? null : PeriodModulo(left - right, modulus.EInteger.Abs(), x, set, isExact);
                 case Notf(var operand):
-                    return Period(operand, x, set);
+                    return Period(operand, x, set, isExact);
                 // A quantifier over whole numbers inside: its body is periodic in x with the
                 // same period whatever the inner name takes, so the residues of x decide the
                 // outer statement and the inner one is decided at each of them.
                 case Quantifier { Over: SpecialSet inner } quantifier when IsIntegerSet(inner):
-                    return Period(quantifier.Body, x, set);
+                    return Period(quantifier.Body, x, set, isExact);
                 case Andf or Orf or Impliesf or Xorf:
                     if (body is not IBinaryNode { NodeFirstChild: var first, NodeSecondChild: var second })
                         return null;
-                    if (Period(first, x, set) is not { } one || Period(second, x, set) is not { } another)
+                    if (Period(first, x, set, isExact) is not { } one || Period(second, x, set, isExact) is not { } another)
                         return null;
                     return one * another / one.GreatestCommonDivisor(another);
                 // An equation or an order comparison between residues -- a^7 mod 7 = a mod 7,
@@ -1214,7 +1250,7 @@ namespace AngouriMath.Functions.Boolean
                     // drifts cancel: floor(n/2) + ceil(n/2) - n repeats with 2.
                     if (DriftlessPeriod(lhs - rhs, x) is { } rounding)
                         return rounding;
-                    if (ResiduePeriod(lhs, x, set) is not { } l || ResiduePeriod(rhs, x, set) is not { } r)
+                    if (ResiduePeriod(lhs, x, set, isExact) is not { } l || ResiduePeriod(rhs, x, set, isExact) is not { } r)
                         return null;
                     return l * r / l.GreatestCommonDivisor(r);
                 default:
@@ -1248,7 +1284,7 @@ namespace AngouriMath.Functions.Boolean
             var claim = kind == Kind.All
                 ? others.Count == 0 ? conclusion! : others.Aggregate(static (a, b) => a & b).Implies(conclusion!)
                 : others.Count == 0 ? Entity.Boolean.True : others.Aggregate(static (a, b) => a & b);
-            if (Algebra.AnalyticalSolving.StatementSolver.Solved(condition, x) is not { } solved)
+            if (Algebra.NumericalSolving.SearchedRoots.Solved(condition, x, out var mayLackMembers) is not { } solved || mayLackMembers)
                 return null;
             return new Intersectionf(set, solved).InnerSimplified(isExact) switch
             {
@@ -1268,18 +1304,18 @@ namespace AngouriMath.Functions.Boolean
         /// <c>x</c> only through <c>p(x)</c> modulo <c>m</c>; <see langword="null"/> where
         /// <paramref name="x"/> appears outside a residue.
         /// </summary>
-        private static EInteger? ResiduePeriod(Entity expr, Variable x, SpecialSet set)
+        private static EInteger? ResiduePeriod(Entity expr, Variable x, SpecialSet set, bool isExact)
         {
             if (!expr.ContainsNode(x))
                 return EInteger.One;
             switch (expr)
             {
                 case Modf(var dividend, Integer modulus) when !modulus.EInteger.IsZero:
-                    return PeriodModulo(dividend, modulus.EInteger.Abs(), x, set);
+                    return PeriodModulo(dividend, modulus.EInteger.Abs(), x, set, isExact);
                 case Sumf or Minusf or Mulf:
                     if (expr is not IBinaryNode { NodeFirstChild: var first, NodeSecondChild: var second })
                         return null;
-                    if (ResiduePeriod(first, x, set) is not { } one || ResiduePeriod(second, x, set) is not { } another)
+                    if (ResiduePeriod(first, x, set, isExact) is not { } one || ResiduePeriod(second, x, set, isExact) is not { } another)
                         return null;
                     return one * another / one.GreatestCommonDivisor(another);
                 default:
@@ -1337,11 +1373,11 @@ namespace AngouriMath.Functions.Boolean
         /// and with a power <c>a^e</c> of a whole base coprime to the modulus among the terms --
         /// <c>7^n - 4^n</c> modulo <c>3</c>, <c>2^n + 1</c> modulo <c>7</c> -- the least common
         /// multiple with the order of each base, since <c>a^(e + k) = a^e</c> modulo <c>m</c>
-        /// where <c>a^k = 1</c>. Over the non-negative whole numbers only, where the powers are
-        /// whole; <see langword="null"/> for a base sharing a factor with the modulus, whose
+        /// where <c>a^k = 1</c>. Over the non-negative whole numbers only, and for an exponent that is
+        /// not negative at any of them, where the powers are whole; <see langword="null"/> for a base sharing a factor with the modulus, whose
         /// powers repeat only eventually. Sullivan and Mackey's Ex 5.3.7 and §5.2.4 Try 3.
         /// </summary>
-        private static EInteger? PeriodModulo(Entity expr, EInteger modulus, Variable x, SpecialSet set)
+        private static EInteger? PeriodModulo(Entity expr, EInteger modulus, Variable x, SpecialSet set, bool isExact)
         {
             if (IsWholePolynomial(expr))
                 return modulus;
@@ -1355,6 +1391,10 @@ namespace AngouriMath.Functions.Boolean
                 if (power.Base.Evaled is not Integer { EInteger: var @base } || !power.Exponent.Vars.All(v => v == x) || !IsWholePolynomial(power.Exponent))
                     return null;
                 if (!@base.GreatestCommonDivisor(modulus).Equals(EInteger.One))
+                    return null;
+                // 4^(20 - x) is 1/4 at 21, which has a residue of its own. Of a power of 1 or -1 the sign of the
+                // exponent changes nothing. https://github.com/asc-community/AngouriMath/issues/3208
+                if (!@base.Abs().Equals(EInteger.One) && Sign(power.Exponent, x, set, isExact) is null)
                     return null;
                 var order = EInteger.One;
                 var value = @base.Mod(modulus);
@@ -1720,20 +1760,7 @@ namespace AngouriMath.Functions.Boolean
         {
             if (body is not Entity.Boolean truth)
                 return null;
-            var empty = set switch
-            {
-                FiniteSet finite => finite.Count == 0,
-                Interval interval => interval.IsNumeric && interval.Left.Evaled is Real from && interval.Right.Evaled is Real to
-                    && (Compare(from, to) > 0 || Compare(from, to) == 0 && !(interval.LeftClosed && interval.RightClosed)),
-                SpecialSet => false,
-                // The whole numbers from some least one, cut by an interval: empty exactly
-                // when the interval ends before the least one.
-                Intersectionf intersection when LeastMember(intersection) is { } least
-                    => (intersection.Left as Interval ?? intersection.Right as Interval) is { } cut
-                        ? cut.Right.Evaled is Real to && (Compare(least, to) > 0 || Compare(least, to) == 0 && !cut.RightClosed)
-                        : (bool?)null,
-                _ => (bool?)null,
-            };
+            var empty = IsEmpty(set);
             return (kind, empty) switch
             {
                 // True at every member, or at none, whether or not there is a member.
@@ -1745,12 +1772,31 @@ namespace AngouriMath.Functions.Boolean
                 (Kind.Unique, false) => truth == Entity.Boolean.False ? Entity.Boolean.False
                     : set is FiniteSet { Count: 1 } ? Entity.Boolean.True
                     : set is FiniteSet counted && counted.All(static e => e is Number) ? Entity.Boolean.False
-                    : set is Interval interval ? (Compare(interval.Left.Evaled is Real a ? a : Real.NaN, interval.Right.Evaled is Real b ? b : Real.NaN) == 0 ? Entity.Boolean.True : Entity.Boolean.False)
+                    : set is Interval interval ? (SetOperators.Order(interval.Left, interval.Right) == 0 ? Entity.Boolean.True : Entity.Boolean.False)
                     : set is SpecialSet ? Entity.Boolean.False
                     : null,
                 _ => null,
             };
         }
+
+        /// <summary>Whether the set has no member, or <see langword="null"/> where that depends on a name in it or is not read.</summary>
+        private static bool? IsEmpty(Set set)
+            => set switch
+            {
+                // Not known where every member is under a condition, or where the ends are not ordered: whether
+                // [a; b] has a member depends on a and b. https://github.com/asc-community/AngouriMath/issues/3177
+                FiniteSet finite => finite.Count == 0 ? true : finite.HasAMember ? false : (bool?)null,
+                Interval interval => SetOperators.IsEmpty(interval) ? true : SetOperators.IsNotEmpty(interval) ? false : (bool?)null,
+                SpecialSet => false,
+                // The whole numbers from some least one, cut by an interval: empty exactly
+                // when the interval ends before the least one. Where the end is not a number, whether it does
+                // depends on the end. https://github.com/asc-community/AngouriMath/issues/3177
+                Intersectionf intersection when LeastMember(intersection) is { } least
+                    => (intersection.Left as Interval ?? intersection.Right as Interval) is { Right: { Evaled: Real { IsNaN: false } to } } cut
+                        ? Compare(least, to) > 0 || Compare(least, to) == 0 && !cut.RightClosed
+                        : (bool?)null,
+                _ => (bool?)null,
+            };
 
         private static Entity? OverFinite(Kind kind, Variable x, FiniteSet set, Entity body, bool isExact)
         {
@@ -1883,7 +1929,100 @@ namespace AngouriMath.Functions.Boolean
                 _ => null,
             };
 
-        private static Entity? BySolving(Kind kind, Variable x, Set set, Entity body)
+        /// <summary>
+        /// The verdict the solutions of the body give, with the values of the other names at which an
+        /// equation in it loses its leading term decided on their own. The solver answers for the
+        /// general value: <c>a x = 0</c> is <c>{ 0 }</c>, and every <c>x</c> at <c>a = 0</c>. So
+        /// <c>exists! x in RR : a x = 0</c> is <c>not a = 0</c>, where it was <c>True</c>, and
+        /// <c>forall a in RR : exists! x in RR : a x = 0</c> with it.
+        /// </summary>
+        private static Entity? BySolving(Kind kind, Variable x, Set set, Entity body, bool isExact)
+        {
+            if (BySolvingInGeneral(kind, x, set, body) is not { } inGeneral)
+                return null;
+            var exceptions = new HashSet<(Variable Name, Entity Value)>();
+            foreach (var equation in body.Nodes.OfType<Equalsf>())
+                if (!AddWhereTheLeadingTermVanishes(equation, x, exceptions))
+                    return null;
+            if (exceptions.Count == 0)
+                return inGeneral;
+            if (inGeneral is not Entity.Boolean verdict)
+                return null;
+            Entity? changed = null;
+            foreach (var (name, value) in exceptions)
+            {
+                if (set.Substitute(name, value).InnerSimplified(isExact) is not Set setThere
+                    || Decide(kind, x, setThere, body.Substitute(name, value).InnerSimplified(isExact), isExact) is not Entity.Boolean there)
+                    return null;
+                if (there == verdict)
+                    continue;
+                var isThere = name.EqualTo(value);
+                changed = (changed, (bool)verdict) switch
+                {
+                    (null, true) => !isThere,
+                    (null, false) => isThere,
+                    (var before, true) => before & !isThere,
+                    (var before, false) => before | isThere,
+                };
+            }
+            return changed ?? verdict;
+        }
+
+        /// <summary>
+        /// Adds the values of the names other than <paramref name="x"/> at which the leading
+        /// coefficient of <paramref name="equation"/> in <paramref name="x"/> is 0, where its solutions
+        /// are not those of the general value. False where these are not found. An equation that is not a
+        /// polynomial one is asked at 0, 1 and -1, whether <paramref name="x"/> leaves it there.
+        /// </summary>
+        private static bool AddWhereTheLeadingTermVanishes(Equalsf equation, Variable x, HashSet<(Variable, Entity)> exceptions)
+        {
+            if (!equation.ContainsNode(x) || equation.Vars.All(name => name == x))
+                return true;
+            var difference = SingleQuotient.Of((equation.Left - equation.Right).InnerSimplified).Numerator.InnerSimplified;
+            if (TreeAnalyzer.TryGetPolynomial(difference, x, out var monomials))
+            {
+                var leading = monomials.Where(static monomial => monomial.Value.InnerSimplified is not Complex { IsZero: true })
+                    .OrderByDescending(static monomial => monomial.Key).Select(static monomial => monomial.Value).FirstOrDefault();
+                return leading is null || AddZeros(leading.InnerSimplified);
+            }
+            foreach (var name in difference.Vars)
+                if (name != x)
+                    foreach (var value in new[] { Integer.Zero, Integer.One, Integer.MinusOne })
+                        if (!difference.Substitute(name, value).InnerSimplified.ContainsNode(x))
+                            exceptions.Add((name, value));
+            return true;
+
+            bool AddZeros(Entity coefficient)
+            {
+                if (!coefficient.Vars.Any())
+                    return coefficient.Evaled is Complex { IsZero: false };
+                switch (coefficient)
+                {
+                    case Variable name:
+                        exceptions.Add((name, Integer.Zero));
+                        return true;
+                    case Mulf(var left, var right):
+                        return AddZeros(left) && AddZeros(right);
+                    case Powf(var @base, Integer { IsPositive: true }):
+                        return AddZeros(@base);
+                }
+                // Read in a name whose own leading coefficient is a number, so that the roots in it are
+                // all there are: b^2 - c is 0 where c is b^2.
+                foreach (var name in coefficient.Vars)
+                    if (TreeAnalyzer.TryGetPolynomial(coefficient, name, out var inName)
+                        && inName.OrderByDescending(static monomial => monomial.Key).First().Value.Evaled is Complex { IsZero: false }
+                        && Algebra.AnalyticalSolving.StatementSolver.Solved(coefficient.EqualTo(Integer.Zero), name) is FiniteSet { Count: > 0 } roots
+                        && roots.All(static root => root is not Providedf))
+                    {
+                        foreach (var root in roots)
+                            exceptions.Add((name, root));
+                        return true;
+                    }
+                return false;
+            }
+        }
+
+        private static Entity? BySolvingInGeneral(Kind kind, Variable x, Set set, Entity body)
         {
             // The inequality solver answers over the reals, so an order comparison is asked
             // only over a set of reals; an equation is answered over the complex numbers and
@@ -1891,25 +2030,29 @@ namespace AngouriMath.Functions.Boolean
             if (!SolverReads(body, x) || !(WithinReals(set) || Equational(body)))
                 return null;
             // The solver declines an inequality it cannot read, and the statement is then not
-            // decided this way.
+            // decided this way. Nor is it by there being no member among solutions that were
+            // searched for from finitely many points: exists x in RR : sin(x) = ln(x - 20) was False,
+            // and 21.54... is one. https://github.com/asc-community/AngouriMath/issues/3226
+            bool mayLackSolutions;
             switch (kind)
             {
                 case Kind.Some:
-                    return Algebra.AnalyticalSolving.StatementSolver.Solved(body, x) is { } solved ? Meets(solved, set) switch
+                    return Algebra.NumericalSolving.SearchedRoots.Solved(body, x, out mayLackSolutions) is { } solved ? Meets(solved, set) switch
                     {
                         true => Entity.Boolean.True,
+                        _ when mayLackSolutions && !(WithinReals(set) && Algebra.NumericalSolving.SearchedRoots.HasNoRealRoot(body, x)) => null,
                         false => Entity.Boolean.False,
                         null => OneOfTheListedIsIn(solved, set),
                     } : null;
                 case Kind.All:
-                    return Algebra.AnalyticalSolving.StatementSolver.Solved(Negated(body), x) is { } solvedNot ? Meets(solvedNot, set) switch
+                    return Algebra.NumericalSolving.SearchedRoots.Solved(Negated(body), x, out mayLackSolutions) is { } solvedNot ? Meets(solvedNot, set) switch
                     {
                         true => Entity.Boolean.False,
-                        false => Entity.Boolean.True,
-                        null => null,
+                        false when !mayLackSolutions || WithinReals(set) && Algebra.NumericalSolving.SearchedRoots.HasNoRealRoot(Negated(body), x) => Entity.Boolean.True,
+                        _ => null,
                     } : null;
                 case Kind.Unique:
-                    if (Algebra.AnalyticalSolving.StatementSolver.Solved(body, x) is not { } solutions)
+                    if (Algebra.NumericalSolving.SearchedRoots.Solved(body, x, out mayLackSolutions) is not { } solutions)
                         return null;
                     // Counted only where the solutions are numbers as written: a root the
                     // solver writes in radicals may be a whole number it cannot see, and a
@@ -1924,9 +2067,11 @@ namespace AngouriMath.Functions.Boolean
                             if (contains)
                                 inside++;
                         }
+                        if (mayLackSolutions && inside == 0)
+                            return null;
                         return inside == 1 ? Entity.Boolean.True : Entity.Boolean.False;
                     }
-                    return Meets(solutions, set) == false ? Entity.Boolean.False : null;
+                    return !mayLackSolutions && Meets(solutions, set) == false ? Entity.Boolean.False : null;
             }
             return null;
         }
@@ -2064,7 +2209,7 @@ namespace AngouriMath.Functions.Boolean
                 _ => false,
             };
 
-        private static bool WithinReals(Set set)
+        internal static bool WithinReals(Set set)
             => set switch
             {
                 SpecialSet special => special.ToDomain() <= Domain.Real && special.ToDomain() != Domain.Boolean,

@@ -11,64 +11,104 @@ namespace AngouriMath.Functions
 {
     using static Entity;
     using static Entity.Number;
-    using TrigTable = List<(EDecimal arg, Entity res)>;
+    using TrigTable = List<(int n, Entity res)>;
     internal static class TrigonometryTableValues
     {
-        private static bool TryPulling(TrigTable table, Complex arg,
-            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Entity? res)
+        /// <summary>
+        /// An angle that is a rational part of a full circle, reduced to lowest
+        /// terms within <c>[0; 1)</c>. The tables hold the angles <c>2pi/n</c>, and are read by such a fraction alone, so that
+        /// which entry is read takes no digits. They were read by decimals, to all but ten of the working digits: with ten
+        /// digits every entry agreed with every angle, and <c>sin(pi/2)</c> was <c>sqrt(3)/2</c>, and the angles of the
+        /// tables had the digits set when they were first read, so that no other setting found them.
+        /// https://github.com/asc-community/AngouriMath/issues/3225
+        /// </summary>
+        internal readonly struct PartOfACircle
         {
-            if (!(arg is Real { EDecimal: var dArg }))
-            {
-                res = null;
-                return false;
-            }
-            // arg in [0; 2pi]
-            var twoPi = Number.CtxMultiply(2, MathS.DecimalConst.pi);
-            // What the reduction and the evaluation leave is relative to the argument and the period.
-            var scale = dArg.Abs().Add(twoPi);
-            dArg = Number.CtxMod(
-                Number.CtxAdd(           // (
-                    Number.CtxMod(dArg, twoPi)         //     dArg % 2pi
-                    ,                          //   +
-                    twoPi                    //   2pi
-                    )                          // )
-                ,                              // %
-                twoPi                    // 2pi
-                );
+            private readonly int numerator, denominator;
 
-            int begin = 0;
-            int end = table.Count - 1;
-            while (end - begin > 1)
+            /// <param name="numerator">Any whole number whose size leaves the arithmetic here within an <see cref="int"/></param>
+            /// <param name="denominator">A positive one</param>
+            internal PartOfACircle(int numerator, int denominator)
             {
-                var mid = (end + begin) / 2;
-                if (table[mid].arg.GreaterThan(dArg))
-                    begin = mid;
-                else
-                    end = mid;
-                if (end >= table.Count)
-                {
-                    res = null;
-                    return false;
-                }
+                numerator %= denominator;
+                if (numerator < 0)
+                    numerator += denominator;
+                var (a, b) = (numerator, denominator);
+                while (b != 0)
+                    (a, b) = (b, a % b);
+                (this.numerator, this.denominator) = (numerator / a, denominator / a);
             }
 
-            for (var j = begin; j <= end; j++)
+            internal PartOfACircle Doubled => new(2 * numerator, denominator);
+            internal PartOfACircle HalfACircleLess => new(2 * numerator - denominator, 2 * denominator);
+            internal PartOfACircle TakenFromHalfACircle => new(denominator - 2 * numerator, 2 * denominator);
+            internal PartOfACircle Negated => new(-numerator, denominator);
+
+            /// <summary>Whether the sine is negative: past half the circle.</summary>
+            internal bool HasANegativeSine => 2 * numerator > denominator;
+            /// <summary>Whether the cosine is negative: strictly between a quarter of the circle and three.</summary>
+            internal bool HasANegativeCosine => 4 * numerator > denominator && 4 * numerator < 3 * denominator;
+
+            /// <summary>Whether the cosine is 0.</summary>
+            internal bool IsAQuarterOrThree => denominator == 4;
+
+            /// <summary>The value <paramref name="table"/> holds for the angle; null where it holds none.</summary>
+            internal Entity? In(TrigTable table)
             {
-                if (AgreesToTheWorkingDigits(table[j].arg, dArg, scale) && !IsWrittenThroughTheComplexNumbers(table[j].res))
-                {
-                    res = table[j].res;
-                    return true;
-                }
+                // The angle 0, which is 0/1 here, is the full circle, 2pi/1.
+                if (numerator <= 1)
+                    foreach (var (n, value) in table)
+                        if (n == denominator)
+                            return IsWrittenThroughTheComplexNumbers(value) ? null : value;
+                return null;
             }
-            res = null;
-            return false;
         }
+
+        /// <summary>
+        /// The largest denominator of a part of the circle any lookup answers. The tables hold <c>2pi/n</c> for <c>n</c> up to
+        /// 24, and the lookups reach their negations, their differences from half a circle, and the angles whose double is one.
+        /// </summary>
+        internal const int LargestDenominator = 48;
+
+        /// <summary>
+        /// The part of the circle that <paramref name="angle"/>, an evaluated angle, is within its rounding of, of those a
+        /// lookup answers. That the angle is it is for the caller to settle: it is near it, to all but ten of the working
+        /// digits, relative to the angle and the period, as what evaluating an exact angle and reducing it leaves. With few
+        /// digits ten of them are all, and the distance is held below half of the least one between two such parts besides,
+        /// so that there is never a choice. https://github.com/asc-community/AngouriMath/issues/1944
+        /// https://github.com/asc-community/AngouriMath/issues/3225
+        /// </summary>
+        internal static PartOfACircle? Nearest(EDecimal angle)
+        {
+            if (!angle.IsFinite)
+                return null;
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            var twoPi = InternalAMExtensions.ConstantCache.Lookup(context).TwoPi;
+            var reduced = Number.CtxMod(Number.CtxAdd(Number.CtxMod(angle, twoPi), twoPi), twoPi);
+            if (!reduced.IsFinite)
+                return null;
+            // Which part it is near takes a double: they are a two-thousandth of the circle apart or more.
+            var part = reduced.ToDouble() / (2 * System.Math.PI);
+            for (var denominator = 1; denominator <= LargestDenominator; denominator++)
+            {
+                var numerator = System.Math.Round(part * denominator);
+                if (System.Math.Abs(part - numerator / denominator) > NearInParts)
+                    continue;
+                var exact = Number.CtxDivide(Number.CtxMultiply(twoPi, (int)numerator), denominator);
+                return AgreesToTheWorkingDigits(reduced, exact, angle.Abs().Add(twoPi)) ? new((int)numerator, denominator) : null;
+            }
+            return null;
+        }
+
+        /// <summary>Less than half of <c>1/47 - 1/48</c>, the least distance between two parts of denominators up to 48.</summary>
+        private const double NearInParts = 1E-4;
 
         /// <summary>
         /// Whether two evaluations agree to all but ten of the working digits, relative to <paramref name="scale"/>: what
         /// evaluating an exact argument leaves. It was an absolute 1e-16, so <c>sin(pi/6 + 10^(-20))</c> was exactly
         /// <c>1/2</c> and <c>tan(pi/4 + 10^(-18))</c> exactly 1. Farther apart, the table is not asked, which leaves the
         /// value unanswered rather than wrong. https://github.com/asc-community/AngouriMath/issues/1944
+        /// With ten digits or fewer it holds of any two, so a caller asks it only of a value it found to be near.
         /// </summary>
         internal static bool AgreesToTheWorkingDigits(EDecimal a, EDecimal b, EDecimal scale)
             => a.Subtract(b).Abs().CompareTo(scale.ScaleByPowerOfTen(10 - MathS.Settings.DecimalPrecisionContext.Value.Precision.ToInt32Checked())) <= 0;
@@ -88,6 +128,12 @@ namespace AngouriMath.Functions
                 || node is Powf(Real { IsNegative: true }, Rational { ERational.Denominator.IsEven: true }));
 
         /// <summary>
+        /// Tries a lookup on the angle and then on the angle turned by half a circle,
+        /// taking the sign back over the turn if <paramref name="oddOverHalfTurn"/>. Sine
+        /// and cosine both change sign; the tangent's period *is* half a circle, so it does
+        /// not.
+        /// </summary>
+        /// <remarks>
         /// Every angle in the tables below is written <c>2pi/n</c>, so they name nothing at
         /// all between <c>2pi/5</c> and <c>2pi/3</c> -- the whole lower half of the circle
         /// is missing, and most of the second quadrant with it. The identities each Pull
@@ -97,25 +143,17 @@ namespace AngouriMath.Functions
         /// and taking the sign back is what the tables are short of. It is applied once,
         /// around the lookups rather than inside them, so it cannot turn back and loop.
         /// https://github.com/asc-community/AngouriMath/issues/743
-        /// </summary>
-        private static Complex HalfTurn(Complex arg) => arg - (Real)MathS.DecimalConst.pi;
-
-        /// <summary>
-        /// Tries a lookup on the argument and then on the argument turned by half a circle,
-        /// taking the sign back over the turn if <paramref name="oddOverHalfTurn"/>. Sine
-        /// and cosine both change sign; the tangent's period *is* half a circle, so it does
-        /// not.
-        /// </summary>
-        private static bool OrHalfTurn(System.Func<Complex, (bool Found, Entity? Value)> lookup,
-            Complex arg, bool oddOverHalfTurn,
+        /// </remarks>
+        private static bool OrHalfTurn(System.Func<PartOfACircle, Entity?> lookup,
+            PartOfACircle angle, bool oddOverHalfTurn,
             [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Entity? res)
         {
-            if (lookup(arg) is (true, { } here))
+            if (lookup(angle) is { } here)
             {
                 res = here;
                 return true;
             }
-            if (lookup(HalfTurn(arg)) is (true, { } turned))
+            if (lookup(angle.HalfACircleLess) is { } turned)
             {
                 // Folded here rather than left to whoever receives it. The negation is built
                 // above a value that is already in its final form, so nothing downstream is
@@ -132,15 +170,8 @@ namespace AngouriMath.Functions
         }
 
         /// <summary>Sine read off the table itself, which is where the exact values are.</summary>
-        private static (bool, Entity?) SinFromTable(Complex arg)
-        {
-            if (TryPulling(TableSin, arg, out var res))
-                return (true, res);
-            // sin(x) = sin(pi - x)
-            if (TryPulling(TableSin, (Real)MathS.DecimalConst.pi - arg, out res))
-                return (true, res);
-            return (false, null);
-        }
+        // sin(x) = sin(pi - x)
+        private static Entity? SinFromTable(PartOfACircle angle) => angle.In(TableSin) ?? angle.TakenFromHalfACircle.In(TableSin);
 
         /// <summary>
         /// Sine built out of the cosine of the doubled angle. Tried only after every table
@@ -149,70 +180,61 @@ namespace AngouriMath.Functions
         /// table names as (sqrt(5) + 1)/4, and the roots of x^5 = 1 then come back written
         /// two different ways.
         /// </summary>
-        private static (bool, Entity?) SinFromDoubledAngle(Complex arg)
+        private static Entity? SinFromDoubledAngle(PartOfACircle angle)
         {
             // sin(x) = +-sqrt((1 - cos(2x)) / 2)
-            if (!TryPulling(TableCos, arg * 2, out var res))
-                return (false, null);
-            res = MathS.Sqrt((1 - res) / 2);
-            if (Number.Sin(arg) is Real real && real < 0)
-                res *= -1;
-            return (true, res);
+            if (angle.Doubled.In(TableCos) is not { } cosine)
+                return null;
+            Entity res = MathS.Sqrt((1 - cosine) / 2);
+            return angle.HasANegativeSine ? res * -1 : res;
         }
 
-        internal static bool PullSin(Complex arg,
+        internal static bool PullSin(PartOfACircle angle,
             [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Entity? res)
-            => OrHalfTurn(SinFromTable, arg, oddOverHalfTurn: true, out res)
-            || OrHalfTurn(SinFromDoubledAngle, arg, oddOverHalfTurn: true, out res);
+            => OrHalfTurn(SinFromTable, angle, oddOverHalfTurn: true, out res)
+            || (res = SinFromDoubledAngle(angle)) is not null;
 
-        private static (bool, Entity?) CosFromTable(Complex arg)
-        {
-            if (TryPulling(TableCos, arg, out var res))
-                return (true, res);
-            // cos(x) = cos(-x)
-            if (TryPulling(TableCos, -1 * arg, out res))
-                return (true, res);
-            return (false, null);
-        }
+        // cos(x) = cos(-x)
+        private static Entity? CosFromTable(PartOfACircle angle) => angle.In(TableCos) ?? angle.Negated.In(TableCos);
 
-        private static (bool, Entity?) CosFromDoubledAngle(Complex arg)
+        private static Entity? CosFromDoubledAngle(PartOfACircle angle)
         {
             // cos(x) = +-sqrt((1 + cos(2x)) / 2)
-            if (!TryPulling(TableCos, arg * 2, out var res))
-                return (false, null);
-            res = MathS.Sqrt((1 + res) / 2);
-            if (Number.Cos(arg) is Real real && real < 0)
-                res *= -1;
-            return (true, res);
+            if (angle.Doubled.In(TableCos) is not { } cosine)
+                return null;
+            Entity res = MathS.Sqrt((1 + cosine) / 2);
+            return angle.HasANegativeCosine ? res * -1 : res;
         }
 
-        internal static bool PullCos(Complex arg,
+        internal static bool PullCos(PartOfACircle angle,
             [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Entity? res)
-            => OrHalfTurn(CosFromTable, arg, oddOverHalfTurn: true, out res)
-            || OrHalfTurn(CosFromDoubledAngle, arg, oddOverHalfTurn: true, out res);
+            => OrHalfTurn(CosFromTable, angle, oddOverHalfTurn: true, out res)
+            || (res = CosFromDoubledAngle(angle)) is not null;
 
-        private static (bool, Entity?) TanFromTable(Complex arg)
-        {
-            if (TryPulling(TableTan, arg, out var res))
-                return (true, res);
-            // tan(x) = -tan(pi - x)
-            if (TryPulling(TableTan, (Real)MathS.DecimalConst.pi - arg, out res))
-                return (true, res * -1);
-            return (false, null);
-        }
+        // tan(x) = -tan(pi - x)
+        private static Entity? TanFromTable(PartOfACircle angle)
+            => angle.In(TableTan) ?? (angle.TakenFromHalfACircle.In(TableTan) is { } negated ? negated * -1 : null);
 
-        private static (bool, Entity?) TanFromDoubledAngle(Complex arg)
-        {
-            // tan(x) = sqrt((1 - cos(2x)) / (1 + cos(2x)))
-            if (!TryPulling(TableCos, arg * 2, out var res))
-                return (false, null);
-            return (true, MathS.Sqrt((1 - res) / (1 + res)));
-        }
+        // tan(x) = sqrt((1 - cos(2x)) / (1 + cos(2x))), of an angle whose double is a table's 2pi/n for n of at least 3, and so
+        // in the first quadrant or the third
+        private static Entity? TanFromDoubledAngle(PartOfACircle angle)
+            => angle.Doubled.In(TableCos) is { } cosine ? MathS.Sqrt((1 - cosine) / (1 + cosine)) : null;
 
-        internal static bool PullTan(Complex arg,
+        internal static bool PullTan(PartOfACircle angle,
             [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Entity? res)
-            => OrHalfTurn(TanFromTable, arg, oddOverHalfTurn: false, out res)
-            || OrHalfTurn(TanFromDoubledAngle, arg, oddOverHalfTurn: false, out res);
+            => OrHalfTurn(TanFromTable, angle, oddOverHalfTurn: false, out res)
+            || (res = TanFromDoubledAngle(angle)) is not null;
+
+        /// <summary>
+        /// The cotangent, one over the tangent; and 0 at a quarter of the circle and at three, where the tangent has no value
+        /// and one over it was <c>NaN</c> with 13 to 17 digits. https://github.com/asc-community/AngouriMath/issues/3225
+        /// </summary>
+        internal static bool PullCotan(PartOfACircle angle,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Entity? res)
+        {
+            res = angle.IsAQuarterOrThree ? Integer.Zero : PullTan(angle, out var tangent) ? (1 / tangent).InnerSimplified : null;
+            return res is not null;
+        }
 
         private static Entity Sqrt(Entity a) => MathS.Pow(a, f1_2);
         private static Entity Cbrt(Entity a) => MathS.Pow(a, f1_3);
@@ -224,8 +246,8 @@ namespace AngouriMath.Functions
         [ConstantField] private static readonly Entity f1_8 = Rational.Create(1, 8);
         [ConstantField] private static readonly Entity f1_16 = Rational.Create(1, 16);
         [ConstantField] private static readonly Entity i = MathS.i;
-        private static EDecimal TwoPiOver(int a)
-            => Number.CtxDivide(Number.CtxMultiply(2, MathS.DecimalConst.pi), a);
+        /// <summary>The angle <c>2pi/n</c> of a table, which is told by its <paramref name="n"/>.</summary>
+        private static int TwoPiOver(int n) => n;
 
         /// <summary>
         /// Credit: https://en.wikipedia.org/wiki/Trigonometric_constants_expressed_in_real_radicals#List_of_trigonometric_constants_of_2%CF%80/n

@@ -12,9 +12,17 @@ namespace AngouriMath.Core.Sets
 {
     internal static partial class SetOperators
     {
+        /// <summary>
+        /// The two set builders written with one bound name: that of the first, or a fresh one where the name of
+        /// the first is a name of the second's predicate, which would be captured. The union of <c>{ x : x > y }</c>
+        /// and <c>{ y : y &lt; x }</c> was read with <c>x &lt; x</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3175
+        /// </summary>
         internal static (ConditionalSet one, ConditionalSet another) MergeToOneVariable
             (ConditionalSet one, ConditionalSet another)
         {
+            if (one.Var != another.Var && another.Predicate.ContainsNode(one.Var))
+                one = one.WithFreshName(another.Predicate + another.Var);
             var stat1 = another.Predicate.Substitute(another.Var, one.Var);
             return (one, (ConditionalSet)another.New(one.Var, stat1));
         }

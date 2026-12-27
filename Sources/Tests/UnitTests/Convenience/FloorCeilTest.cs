@@ -909,9 +909,19 @@ namespace AngouriMath.Tests.Convenience
                         var root = solution.Substitute("t_1", t).Substitute("s_1", s).Evaled;
                         Assert.Equal(value.ToEntity().Evaled, function.ToEntity().Substitute("x", root).Evaled);
                     }
-                // Outside the square the family has no member.
+                // Outside the square the family has no member. A side is in that of a rounding where the part is even:
+                // round(3/2 + i) is 2 + i. https://github.com/asc-community/AngouriMath/issues/3188
                 foreach (var (t, s) in new[] { ("1", "0"), ("0", "1"), ("-1/2", "0"), ("0", "-1/2"), ("i/3", "0") })
-                    Assert.True(solution.Substitute("t_1", t).Substitute("s_1", s).Evaled.IsNaN);
+                {
+                    var member = solution.Substitute("t_1", t).Substitute("s_1", s).Evaled;
+                    if ((function, value, t) is ("round(x)", "2 + i", "-1/2"))
+                    {
+                        Assert.Equal("3/2 + i".ToEntity().Evaled, member);
+                        Assert.Equal(value.ToEntity().Evaled, function.ToEntity().Substitute("x", member).Evaled);
+                    }
+                    else
+                        Assert.True(member.IsNaN);
+                }
             }
         }
 

@@ -78,8 +78,10 @@ namespace AngouriMath.Tests.Common
         [Fact]
         public void APowerOfALargePrimeHasItsTotient()
         {
-            Assert.Equal("(2 ^ 89 - 1) ^ (k - 1) * (2 ^ 89 - 2)".ToEntity().Simplify(),
-                Within(() => "phi((2^89 - 1)^k)".ToEntity().Simplify()));
+            // The rule on its own: the value of the totient factorises the whole power.
+            var prime = Integer.Create(EInteger.One.ShiftLeft(89) - 1);
+            Assert.Equal(new Entity.Powf(prime, (Entity)3 - 1) * (prime - 1),
+                Within(() => Functions.Patterns.PhiFunctionRules(new Entity.Phif(new Entity.Powf(prime, 3)))));
         }
 
         /// <summary>

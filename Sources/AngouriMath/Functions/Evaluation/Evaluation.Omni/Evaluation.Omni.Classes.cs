@@ -303,9 +303,12 @@ namespace AngouriMath
                     // An inequality the solver cannot read -- sin(x) > 0 -- leaves the set as
                     // written: the solver declines it, and an evaluation does not throw for a set
                     // it cannot list.
-                    if (Functions.Algebra.AnalyticalSolving.StatementSolver.Solve(membership, x) is not { } solved || solved is ConditionalSet)
+                    if (Functions.Algebra.NumericalSolving.SearchedRoots.Solving(membership, x, out var mayLackSolutions) is not { } solved || solved is ConditionalSet)
                         return null;
-                    return declared.Intersect(solved).InnerSimplified(isExact);
+                    var met = declared.Intersect(solved).InnerSimplified(isExact);
+                    // Nor is it empty where none of the solutions a search found is in A.
+                    // https://github.com/asc-community/AngouriMath/issues/3226
+                    return mayLackSolutions && met is Set { IsSetEmpty: true } ? null : met;
                 }
             }
 
@@ -466,6 +469,13 @@ namespace AngouriMath
                     {
                         if (indices.Count == 0)
                             return this is IndexedUnionf ? Set.Empty : New(Var, over, body);
+                        // An index under a condition is one only where it holds, and the set at it then says so
+                        // only in a union of lists with the index in each entry: the union of {5} over
+                        // {c provided c > 0} is not {5} where c is -1.
+                        // https://github.com/asc-community/AngouriMath/issues/3177
+                        if (indices.Any(static index => index is Providedf or Piecewise)
+                            && !(this is IndexedUnionf && body is FiniteSet entries && entries.All(entry => entry.ContainsNode(Var))))
+                            return New(Var, over, body);
                         Entity? folded = null;
                         foreach (var index in indices)
                         {

@@ -38,7 +38,8 @@ namespace AngouriMath.Functions
     /// </para>
     /// <para>
     /// A product of two intervals is the interval between the least and the greatest of the
-    /// four products of ends, an end attained where both its factors are, and a quotient is a
+    /// four products of ends, an end attained where both its factors are, or where one of them
+    /// is and is zero, and a quotient is a
     /// product by the reciprocal, which is an interval exactly when the divisor does not
     /// contain zero.
     /// https://github.com/asc-community/AngouriMath/issues/322
@@ -163,6 +164,10 @@ namespace AngouriMath.Functions
                  : ((1 / end).InnerSimplified(isExact), closed);
         }
 
+        /// <summary>Whether an end is attained and is zero, and not a number whose decimals only round to it.</summary>
+        private static bool AttainsZero(Entity end, Real value, bool closed)
+            => closed && value.IsZero && !RestsOnARounding(end);
+
         /// <summary>The product of two intervals with finite numeric ends.</summary>
         internal static Entity? Product(Interval left, Interval right, bool isExact)
         {
@@ -170,12 +175,16 @@ namespace AngouriMath.Functions
                 return null;
             if (!a.IsFinite || !b.IsFinite || !c.IsFinite || !d.IsFinite || Compare(a, b) > 0 || Compare(c, d) > 0)
                 return null;
+            // A zero attained gives the product 0 with every member of the other interval, an end of it attained
+            // or not: 0 is in [0; 1] * (2; 3). https://github.com/asc-community/AngouriMath/issues/3180
+            var (zeroA, zeroB) = (AttainsZero(left.Left, a, left.LeftClosed), AttainsZero(left.Right, b, left.RightClosed));
+            var (zeroC, zeroD) = (AttainsZero(right.Left, c, right.LeftClosed), AttainsZero(right.Right, d, right.RightClosed));
             var candidates = new (Entity end, bool closed)[]
             {
-                (left.Left * right.Left, left.LeftClosed && right.LeftClosed),
-                (left.Left * right.Right, left.LeftClosed && right.RightClosed),
-                (left.Right * right.Left, left.RightClosed && right.LeftClosed),
-                (left.Right * right.Right, left.RightClosed && right.RightClosed),
+                (left.Left * right.Left, left.LeftClosed && right.LeftClosed || zeroA || zeroC),
+                (left.Left * right.Right, left.LeftClosed && right.RightClosed || zeroA || zeroD),
+                (left.Right * right.Left, left.RightClosed && right.LeftClosed || zeroB || zeroC),
+                (left.Right * right.Right, left.RightClosed && right.RightClosed || zeroB || zeroD),
             };
             (Entity end, Real value, bool closed)? least = null, greatest = null;
             foreach (var (end, closed) in candidates)

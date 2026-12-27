@@ -109,7 +109,10 @@ namespace AngouriMath.Functions
 
             // The terms from a to b, as the difference of two tails of the same series.
             Entity closed = constant * (PowerAt(ratio, from) - PowerAt(ratio, to + Integer.One)) / (Integer.One - ratio);
-            var nonEmpty = PolynomialSummation.NonEmpty(from, to);
+            // At the empty range to = from - 1 both powers are r^from, which has no value at r = 0 for from = 0.
+            var nonEmpty = ratioIsANumber || from.Evaled is Integer { IsPositive: true }
+                ? PolynomialSummation.NonEmpty(from, to)
+                : PolynomialSummation.AtLeast(to, from);
             if (ratioIsANumber)
                 return MathS.Piecewise(new[]
                 {
@@ -144,7 +147,8 @@ namespace AngouriMath.Functions
         /// </para>
         /// <para>
         /// On the empty range <c>z = a - 1</c> the two powers are one, <c>b^L - b^L</c>, which has
-        /// no value at <c>b = 0</c> unless that exponent is a whole number at least 0. Where it is
+        /// no value at <c>b = 0</c> unless that exponent is a whole number at least 1: <c>sum(y^k, k, 0, n)</c>
+        /// has <c>y^(n + 1)</c>, which is <c>0^0</c> at <c>y = 0</c> and <c>n = -1</c>. Where it is
         /// not known to be, the closed form is offered for <c>z &gt;= a</c> only and the empty
         /// range is the 0 case below it. To <c>+oo</c> the sum is <c>C b^(m a + s) / (1 - b^m)</c>
         /// for <c>m &gt; 0</c>; for <c>m &lt; 0</c> it converges only for <c>|b| &gt; 1</c>, where
@@ -174,7 +178,7 @@ namespace AngouriMath.Functions
             var past = slope > 0 ? Exponent(to + Integer.One) : Exponent(from - Integer.One);
             Entity closed = constant * (PowerOfBase(lowest) - PowerOfBase(past)) / (Integer.One - ratio);
             var atTheEmptyRange = slope > 0 ? Exponent(from) : Exponent(from - Integer.One);
-            var range = atTheEmptyRange.Evaled is Integer { IsNegative: false }
+            var range = atTheEmptyRange.Evaled is Integer { IsPositive: true }
                 ? PolynomialSummation.NonEmpty(from, to)
                 : PolynomialSummation.AtLeast(to, from);
             Entity constantTerms = constant * PowerOfBase(offset) * (to - from + Integer.One);

@@ -231,6 +231,10 @@ namespace AngouriMath.Core.Compilation.IntoLinq
                 Number number when constantType is { } type && Holds(type, number) => protocol.ConvertType(protocol.ConvertConstant(expr), type),
                 Entity.Boolean or Number => protocol.ConvertConstant(expr),
 
+                _ when Core.Compilation.ConstantJump.ValueOf(expr) is { } value
+                       && TypeOfAJump(expr, cachedSubexpressions, protocol, constantType) is var type && !IsWholeType(type) && Holds(type, value)
+                    => protocol.ConvertType(protocol.ConvertConstant(value), type),
+
                 IUnaryNode oneArg
                     => protocol.ConvertUnaryNode(
                         BuildTree(oneArg.NodeChild, cachedSubexpressions, variableAssignments, newLocalVars, protocol, constantType),
@@ -280,6 +284,13 @@ namespace AngouriMath.Core.Compilation.IntoLinq
             cachedSubexpressions[expr] = newVar;
             newLocalVars.Add(newVar);
             return newVar;
+        }
+
+        /// <summary>The type <paramref name="expr"/>, a function of one or two arguments, is computed in, from a tree that is not kept.</summary>
+        private static Type TypeOfAJump(Entity expr, Dictionary<Entity, ParameterExpression> cachedSubexpressions, CompilationProtocol protocol, Type? constantType)
+        {
+            var arguments = expr.DirectChildren.Select(child => Conditional(child, cachedSubexpressions, protocol, constantType)).ToArray();
+            return (arguments.Length == 1 ? protocol.ConvertUnaryNode(arguments[0], expr) : protocol.ConvertBinaryNode(arguments[0], arguments[1], expr)).Type;
         }
 
         /// <summary>

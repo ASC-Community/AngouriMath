@@ -78,7 +78,11 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     ? SolutionParameters.AwayFromPoles(written, poles ??= AnalyticalEquationSolver.PolesOf(equation, x),
                         member => equation.Substitute(x, member).Evaled is Number.Complex { IsFinite: false }
                             ? null : AnalyticalEquationSolver.WhereItHasAValue(equation, x, member), equation, x)
-                    : new[] { written };
+                    // A number that is a root of a factor is one of the equation where that has a value: 0 is a pole of
+                    // x ((x + a) / (a x)) = 1 for every a, and is read by a check on numbers in an equation without names.
+                    : equation.Vars.Any(name => name != x)
+                        ? AnalyticalEquationSolver.WhereItHasAValue(equation, x, written) is { } defined ? new[] { defined } : System.Array.Empty<Entity>()
+                        : new[] { written };
                 // Over the reals a family is its real members: sin(x^2) = 3/2 was answered
                 // sqrt(arcsin(3/2) + 2 pi n), and cos(x^2) = -1/2 sqrt(-2 pi/3 + 2 pi n) at n < 1.
                 // https://github.com/asc-community/AngouriMath/issues/2811
@@ -105,6 +109,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     }
                 index++;
             }
+            if ((survivors?.Count ?? finite.Count) > 1 && !HasAnotherName(equation, x)
+                && WithoutNumbersBesideARoot(survivors ?? (IReadOnlyCollection<Entity>)finite, equation, x) is { } apart)
+                survivors = apart;
             if (survivors is null)
                 return roots;
             // An equation that is a polynomial as written has no root a rewrite could have added, so a
@@ -122,6 +129,112 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 return Unsolved(equation, x);
             return survivors.ToSet();
         }
+
+        /// <summary>Whether <paramref name="equation"/> has a name in it other than <paramref name="x"/>. Every solve asks it, so it allocates nothing.</summary>
+        private static bool HasAnotherName(Entity equation, Variable x)
+        {
+            var names = equation.Vars;
+            for (var i = 0; i < names.Count; i++)
+                if (names[i] != x)
+                    return true;
+            return false;
+        }
+
+        /// <summary>
+        /// <paramref name="roots"/>, of an equation with no other name in it, without the decimals that are none and lie beside one that is; <see langword="null"/>
+        /// where there is no such decimal.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Raising a radical to a power adds the roots of the equation with another branch of it, and where the other terms are
+        /// large those are near true ones: <c>sqrt(x + 1) - x^5 = 3 - 8^5</c> has the root 8, and 7.9997070121746799... has
+        /// <c>-sqrt(x + 1)</c> for the radical. It leaves 6 beside terms of 32768, under <see cref="RelativeResidualTolerance"/>.
+        /// </para>
+        /// <para>
+        /// What a number leaves does not say how far a root is from it, nor do its digits: a root the search gives to 14 digits
+        /// can be right to 7, and one worked out by a formula that cancels to 24 of a hundred. So a number is dropped only for
+        /// another in the answer, which is the root it is beside, and the answer keeps a number for each solution it had one for.
+        /// One that is no root and has none beside it in the answer is kept.
+        /// </para>
+        /// </remarks>
+        private static List<Entity>? WithoutNumbersBesideARoot(IReadOnlyCollection<Entity> roots, Entity equation, Variable x)
+        {
+            // Nothing is added to the roots of a polynomial, and two of them can be as near as one likes.
+            if (roots.All(IsExact) || IsPolynomialArithmetic(equation, x))
+                return null;
+            var context = MathS.Settings.DecimalPrecisionContext.Value;
+            if (context.Precision.IsZero || !context.Precision.CanFitInInt32())
+                return null;
+            var written = roots.ToList();
+            var numbers = written.Select(static root => root.Vars.Any() ? null : root.Evaled as Complex is { IsFinite: true } number ? number : null).ToList();
+            var near = numbers.Select(static number => number is null ? default
+                : (Re: number.RealPart.EDecimal.ToDouble(), Im: number.ImaginaryPart.EDecimal.ToDouble())).ToList();
+            // What each number leaves, read as Verdict read it and with the settings of IsBesideTheRoot.
+            var (judged, left) = (new Entity?[written.Count], new Entity?[written.Count]);
+            HashSet<int>? dropped = null;
+            for (var i = 0; i < written.Count; i++)
+                if (numbers[i] is { } number && !IsExact(written[i]))
+                    for (var j = 0; j < written.Count; j++)
+                        if (j != i && numbers[j] is { } root && AreNear(near[i], near[j])
+                            && (judged[i] ??= MoreThanRounding(number)) is Complex { IsZero: false } asJudged && IsBesideTheRoot(number, root, asJudged, ref left[i], ref left[j]))
+                        {
+                            (dropped ??= new()).Add(i);
+                            break;
+                        }
+            return dropped is null ? null : written.Where((_, index) => !dropped.Contains(index)).ToList();
+
+            // To within a tenth. A number that leaves a hundredth of the terms or less is nearer than that to a root, or
+            // the terms cancel there.
+            static bool AreNear((double Re, double Im) one, (double Re, double Im) another)
+                => System.Math.Max(System.Math.Abs(one.Re - another.Re), System.Math.Abs(one.Im - another.Im))
+                   <= System.Math.Max(System.Math.Abs(another.Re), System.Math.Abs(another.Im)) / 10;
+
+            // Whether the equation runs evenly to 0 from the number to the root and has no jump beside the number, which is
+            // then none itself, and stands for no other root. The number is moved and the equation is not: its own decimals can be
+            // in the formula of the root, and moved with it would leave the same.
+            bool IsBesideTheRoot(Complex number, Complex root, Complex asJudged, ref Entity? leftByTheNumber, ref Entity? leftByTheRoot)
+            {
+                // A value downcasting takes for a rational near it would be read in place of what is left. The exponents are
+                // those of the default settings: with none to bound them e^(-10^10) is a number of that many digits, and under
+                // 10^-100 the terms of an equation in small numbers are gone.
+                using var _ = MathS.Settings.DowncastingEnabled.Set(false);
+                using var __ = MathS.Settings.DecimalPrecisionContext.Set(InternalAMExtensions.WithTheDefaultExponents(context));
+                leftByTheNumber ??= At(number);
+                leftByTheRoot ??= At(root);
+                if (leftByTheNumber is not Complex { IsFinite: true, IsZero: false } residual || leftByTheRoot is not Complex { IsFinite: true } ofTheRoot)
+                    return false;
+                var size = residual.Abs().EDecimal;
+                if (!IsWithin(ofTheRoot, size, 1000000) || !IsWithin(asJudged - residual, size, 10))
+                    return false;
+                // A tenth of the way there and as far back, a tenth of what is left goes and comes.
+                var step = (Complex)((root - number) * Tenth);
+                var part = (Complex)(residual * Tenth);
+                var aside = step * Complex.ImaginaryOne;
+                return Changes(step, -part, 40) && Changes(-step, part, 40) && Changes(aside, Integer.Zero, 4) && Changes(-aside, Integer.Zero, 4);
+
+                bool Changes(Complex by, Complex expected, int parts)
+                    => At(number + by) is Complex { IsFinite: true } moved && IsWithin(moved - residual - expected, size, parts);
+            }
+
+            Entity At(Complex value) => equation.Substitute(x, value).Evaled;
+
+            // What the number leaves, or 0 where that is under half the working digits beside the largest value in the equation,
+            // which can be rounding: see HasARootWithinItsRounding.
+            Entity MoreThanRounding(Complex number)
+            {
+                var substituted = equation.Substitute(x, number);
+                if (substituted.Evaled is not Complex { IsFinite: true, IsZero: false } residual)
+                    return Integer.Zero;
+                var share = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(context.Precision.ToInt32Unchecked() / 2)));
+                return residual.Abs().EDecimal.CompareTo(LargestValueIn(substituted).Multiply(share).Multiply(RoundingCushion)) > 0 ? residual : Integer.Zero;
+            }
+
+            // Whether value is no more than one of so many parts of size.
+            static bool IsWithin(Complex value, EDecimal size, int parts)
+                => value.Abs().EDecimal.Multiply(EDecimal.FromInt32(parts)).CompareTo(size) <= 0;
+        }
+
+        [ConstantField] private static readonly Rational Tenth = Rational.Create(1, 10);
 
         /// <summary>
         /// Whether <paramref name="root"/>, a number, is shown to be where <paramref name="equation"/>
@@ -2276,6 +2389,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     return answer;
                 poles.AddRange(zeros.Where(zero => zero.Evaled is Number.Real));
             }
+            // A denominator in a condition, or in a case not taken there, leaves a piecewise the value it has:
+            // piecewise(1 provided 1/x > 1, x) is 0 at 0. https://github.com/asc-community/AngouriMath/issues/3176
+            if (poles.Count > 0 && expr.Nodes.Any(static node => node is Piecewise))
+                poles.RemoveAll(pole => !expr.Substitute(x, pole).Evaled.Nodes.Any(static node => node == MathS.NaN));
             return poles.Count == 0 ? answer : (Set)MathS.SetSubtraction(answer, new FiniteSet(poles)).InnerSimplified;
         }
 
@@ -3883,12 +4000,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <a href="https://github.com/asc-community/AngouriMath/issues/1036">#1036</a>
         /// </remarks>
         private static Set Conjunction(Set left, Set right, Entity statement, Variable x)
-            => (left, right) switch
+        {
+            NumericalSolving.SearchedRoots.NoteAConjunction(left, right);
+            return (left, right) switch
             {
                 (ConditionalSet condition, FiniteSet listed) => Filtered(listed, condition, statement, x),
                 (FiniteSet listed, ConditionalSet condition) => Filtered(listed, condition, statement, x),
                 _ => (Set)MathS.Intersection(left, right),
             };
+        }
 
         /// <summary>
         /// The members of a listed solution set at which the other side's condition is
@@ -4287,8 +4407,41 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>The digits a root's imaginary part is enclosed in by <see cref="RealRoots"/>.</summary>
         private const int RealnessDigits = 60;
 
-        /// <summary>The solution set, or <see langword="null"/> where a part of the statement is declined.</summary>
+        /// <summary>
+        /// <paramref name="solved"/>, and where that is every number, the ones <paramref name="equation"/> has a value at:
+        /// <c>x / x = 1</c> was answered with <c>CC</c>, and 0 is no root of it. Written as the answer to <c>0 / x = 0</c> is.
+        /// </summary>
+        private static Set WhereAnIdentityHasAValue(Set solved, Entity equation, Variable x)
+        {
+            if (solved != MathS.Sets.C)
+                return solved;
+            Entity? where = null;
+            foreach (var part in AnalyticalEquationSolver.PartsOfTheDomainCondition(equation, x))
+                if (part.InnerSimplified is var condition && condition != Entity.Boolean.True
+                    && (where is null || !HasTheConjunct(where, condition)))
+                    where = where is null ? condition : where & condition;
+            return where is null ? solved : new ConditionalSet(x, where & x.In(solved));
+        }
+
+        /// <summary>
+        /// The real ones of <paramref name="roots"/> where the codomain is <see cref="Core.Domain.Real"/>, and
+        /// <paramref name="roots"/> otherwise. Beside a factor left unsolved the roots of the others are read as they are
+        /// alone: <c>(x^2 + 1) (sin(x) + sin(pi x) - 1/3) = 0</c> had the roots <c>i</c> and <c>-i</c> over the reals.
+        /// </summary>
+        private static Set TheRealOnesOf(Set roots, Entity equation, Variable x)
+            => MathS.Settings.Codomain.Value == Core.Domain.Real && roots is Unionf(Set left, Set right)
+                ? (Set)MathS.Union(TheRealOnesOf(left, equation, x), TheRealOnesOf(right, equation, x))
+                : InTheCodomain(WhereTheEquationHasARealValue(WhereTheFamiliesAreReal(SolutionParameters.WithoutRootsRealNowhere(roots, equation, x), equation, x), equation, x), equation, x);
+
+        /// <summary>
+        /// The solution set, or <see langword="null"/> where a part of the statement is declined. Not the empty set where
+        /// the roots left out were searched for; see <see cref="NumericalSolving.SearchedRoots"/>.
+        /// </summary>
         internal static Set? Solve(Entity expr, Variable x)
+            => NumericalSolving.SearchedRoots.UnlessNothingIsLeft(expr, x, SolveAsWritten);
+
+        /// <summary><see cref="Solve"/>, with the empty set where nothing is left of what a search found.</summary>
+        private static Set? SolveAsWritten(Entity expr, Variable x)
             => expr switch
             {
                 // A statement equal to a truth value is the statement or its negation, and two
@@ -4308,8 +4461,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Equalsf(var left, var right) when left is not Set && right is not Set
                     => UnsolvedWhereIndependenceIsDenied(
-                        InTheCodomain(WhereTheEquationHasARealValue(WhereTheFamiliesAreReal(SolutionParameters.WithoutRootsRealNowhere(
-                            WithoutSpuriousRoots(AsWritten(AnalyticalEquationSolver.Solve(left - right, x), left - right, expr, x), left - right, x), left - right, x), left - right, x), left - right, x), left - right, x),
+                        TheRealOnesOf(WithoutSpuriousRoots(AsWritten(WhereAnIdentityHasAValue(AnalyticalEquationSolver.Solve(left - right, x), left - right, x), left - right, expr, x), left - right, x), left - right, x),
                         expr, x),
 
                 Equalsf => Empty,
@@ -4326,6 +4478,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     Solve(left, x) is { } leftSolved && Solve(right, x) is { } rightSolved ? (Set)MathS.Union(leftSolved, rightSolved) : null,
                 Impliesf(var left, var right) => Implication(left, right, x),
                 Notf(var operand) => Negation(expr, operand, x),
+
+                // Left as the statement where a limit or an integral in it is another number at some x than its general form.
+                // https://github.com/asc-community/AngouriMath/issues/3220
+                ComparisonSign comparison when comparison is not Equalsf && InfiniteTerms.HoldsALimitThatIsInfiniteInGeneral(comparison, x) => new ConditionalSet(x, expr),
 
                 // abs(u) of a real u is u where u >= 0 and -u where u < 0, so an inequality in
                 // abs(u) is two inequalities without it, each on its own half of the line, and
@@ -4444,9 +4600,22 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// The <c>x</c> at which <paramref name="member"/> has a value and it is real, which is in <paramref name="line"/>;
+        /// the set of those <c>x</c> as written where its poles are not found as finitely many numbers, as those of tan(x).
+        /// </summary>
+        private static Set? WhereItIsARealNumber(Entity member, Set line, Variable x)
+        {
+            var conditions = new HashSet<Entity>();
+            AddConjuncts(member.DomainCondition, x, conditions);
+            return Meet(MathS.Sets.R, conditions, x) is null
+                ? new ConditionalSet(x, member.In(line))
+                : WhereBothSidesAreReal(WithoutPoles(MathS.Sets.R, member, x), member, Integer.Zero, member.In(line), x);
+        }
+
+        /// <summary>
         /// The <c>x</c> with <c>f(x)</c> in a set: for a listed set, the union of the equations
         /// <c>f(x) = s</c>; for an interval, the conjunction of its bounds, each strict or not as
-        /// the end is. <c>Read</c> is false for a set that is neither, and the solution set is
+        /// the end is, and for one without a bound where <c>f(x)</c> is real. <c>Read</c> is false for a set that is neither, and the solution set is
         /// <see langword="null"/> there and where the solver declines what it was read as.
         /// </summary>
         private static (Set? Solved, bool Read) Membership(Entity member, Set set, Variable x)
@@ -4462,6 +4631,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         union = union is null ? solutions : MathS.Union(union, solutions);
                     }
                     return (union ?? Set.Empty, true);
+                case Interval when InfiniteTerms.CanBeInfinite(member, x):
+                    return (new ConditionalSet(x, member.In(set)), true);
                 case Interval interval:
                     Entity? condition = null;
                     if (interval.Left.Evaled != Real.NegativeInfinity)
@@ -4471,7 +4642,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         var upper = interval.RightClosed ? member <= interval.Right : member < interval.Right;
                         condition = condition is null ? upper : condition & upper;
                     }
-                    return (condition is null ? MathS.Sets.R : Solve(condition, x), true);
+                    // The whole line, of which every real number is a member, and i and a member without a value are none:
+                    // sqrt(x) in (-oo; +oo) was RR. https://github.com/asc-community/AngouriMath/issues/3205
+                    return (condition is null ? WhereItIsARealNumber(member, set, x) : Solve(condition, x), true);
                 default:
                     return (null, false);
             }

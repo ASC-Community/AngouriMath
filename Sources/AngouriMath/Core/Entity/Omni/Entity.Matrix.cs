@@ -837,6 +837,12 @@ namespace AngouriMath
             /// one. So it is sampled off the real line too, unless <see cref="MathS.Settings.Codomain"/> is the reals.
             /// https://github.com/asc-community/AngouriMath/issues/3128
             /// </para>
+            /// <para>
+            /// All of those are between -3 and 3, and <c>1 + sgn(x - 5)</c> is 0 at every one of them and 2 above 5, as
+            /// <c>sqrt((x + 5)^2) - (x + 5)</c> is 0 there and not below -5. So an entry 0 at them is asked at
+            /// <see cref="PointsPastTheSampled"/> as well, which can only show that it is not 0.
+            /// https://github.com/asc-community/AngouriMath/issues/3183
+            /// </para>
             /// </remarks>
             private static bool? IsZeroAtSampledPoints(Entity entry)
             {
@@ -875,12 +881,55 @@ namespace AngouriMath
                     if (symbols.Count == 0)
                         return zeros > 0 ? true : null;
                 }
-                return zeros >= 2 ? true : null;
-
-                static PeterO.Numbers.EDecimal Sampled(int set, int index)
-                    => PeterO.Numbers.EDecimal.FromString(SampledValues[set][index % SampledValues[set].Length])
-                        .Add(PeterO.Numbers.EDecimal.FromInt32(index / SampledValues[set].Length));
+                if (zeros < 2)
+                    return null;
+                foreach (var point in PointsPastTheSampled(entry))
+                {
+                    var pinned = entry;
+                    for (var i = 0; i < symbols.Count; i++)
+                        pinned = pinned.Substitute(symbols[i], Number.Real.Create(point(i)));
+                    if (IsZeroAtAPoint(pinned, ofExactNumbers) is false)
+                        return false;
+                }
+                return true;
             }
+
+            /// <summary>The value of the symbol at <paramref name="index"/> in <see cref="SampledValues"/>'s set <paramref name="set"/>.</summary>
+            private static PeterO.Numbers.EDecimal Sampled(int set, int index)
+                => PeterO.Numbers.EDecimal.FromString(SampledValues[set][index % SampledValues[set].Length])
+                    .Add(PeterO.Numbers.EDecimal.FromInt32(index / SampledValues[set].Length));
+
+            /// <summary>
+            /// The real points at which an entry that is 0 near the origin may not be: far out on either side, past any
+            /// place its constants put a linear argument's zero, and, for one with a function that jumps, on either side
+            /// of each of its constants and of the opposite.
+            /// </summary>
+            private static IEnumerable<System.Func<int, PeterO.Numbers.EDecimal>> PointsPastTheSampled(Entity entry)
+            {
+                var constants = entry.Nodes.OfType<Number.Real>().Where(static number => number.IsFinite && !number.IsZero)
+                    .Select(static number => number.EDecimal.Abs()).Distinct().ToList();
+                var past = PeterO.Numbers.EDecimal.FromInt32(100);
+                foreach (var constant in constants)
+                    past = past.Multiply(constant.CompareTo(PeterO.Numbers.EDecimal.One) >= 0
+                            ? constant.Add(PeterO.Numbers.EDecimal.One)
+                            : PeterO.Numbers.EDecimal.One.Divide(constant, PeterO.Numbers.EContext.Decimal128).Add(PeterO.Numbers.EDecimal.One))
+                        .RoundToPrecision(PeterO.Numbers.EContext.Decimal128);
+                foreach (var scale in new[] { PeterO.Numbers.EDecimal.FromInt32(100), past })
+                {
+                    yield return index => Sampled(0, index).Multiply(scale);
+                    yield return index => Sampled(4, index).Multiply(scale).Negate();
+                }
+                if (!entry.Nodes.Any(static node => node is Signumf or Iversonf or Piecewise or Floorf or Ceilf or Roundf or Modf))
+                    yield break;
+                foreach (var constant in constants.Take(MostConstantsSampledAround))
+                    foreach (var sign in new[] { 1, -1 })
+                        foreach (var side in new[] { 1, -1 })
+                            yield return index => constant.Multiply(PeterO.Numbers.EDecimal.FromInt32(sign))
+                                .Add(Sampled(0, index).Multiply(PeterO.Numbers.EDecimal.FromString("0.01")).Multiply(PeterO.Numbers.EDecimal.FromInt32(side)));
+            }
+
+            /// <summary>The most constants of an entry whose either side is sampled.</summary>
+            private const int MostConstantsSampledAround = 8;
 
             [Core.ConstantField]
             private static readonly string[][] SampledValues =

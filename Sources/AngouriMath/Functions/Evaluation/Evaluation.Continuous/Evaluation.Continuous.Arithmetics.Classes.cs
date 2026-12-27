@@ -245,7 +245,9 @@ namespace AngouriMath
                         // A product of sizes, one of them infinite and neither zero, is the
                         // larger. https://github.com/asc-community/AngouriMath/issues/1409
                         _ when Core.Sets.Cardinality.Absorbed(a, b) is { } larger => larger,
-                        (var n1, var n2) when n1 == n2 => new Powf(n1, 2).InnerSimplified(isExact),
+                        // Not of a set, whose product with itself takes every pair of members, where its square takes
+                        // the square of each. https://github.com/asc-community/AngouriMath/issues/3184
+                        (var n1, var n2) when n1 == n2 && !ArithmeticOfSets.IsASetOfValues(n1) => new Powf(n1, 2).InnerSimplified(isExact),
                         // After the zero arms above, which answer a multiplication by zero for
                         // every Entity and not only for an interval.
                         (Interval one, Interval another) => IntervalArithmetic.Product(one, another, isExact),
@@ -463,8 +465,9 @@ namespace AngouriMath
                     (var n1, Rational n2) when isExact && !n2.IsZero && n1.IsConstant && n1 is not Number && n1.Evaled is Real dividendValue && IsReadAtABoundary(n1, dividendValue / n2, half: false)
                         && IntegerPartByEnclosure(n1 / n2) is { } quotient => LessAMultiple(n1, n2, quotient).InnerSimplified(isExact),
                     // a % a = 0 wherever a % a means anything at all, which is wherever a is
-                    // not zero -- and where it is, the whole node is undefined in any case.
-                    (var n1, var n2) when n1 == n2 && !Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(n2) => new Providedf(0, new Notf(new Equalsf(n2, 0))),
+                    // not zero -- and where it is, the whole node is undefined in any case. Not where a is a set, of
+                    // which every pair is taken. https://github.com/asc-community/AngouriMath/issues/3184
+                    (var n1, var n2) when n1 == n2 && !ArithmeticOfSets.IsASetOfValues(n1) && !Functions.ProductsOfMatrices.IsAMatrixOtherThanAnEntry(n2) => new Providedf(0, new Notf(new Equalsf(n2, 0))),
                     // (a % b) % b = a % b: the first remainder already lies strictly between
                     // -|b| and |b|, so taking it again changes nothing.
                     (Modf(_, var inner) whole, var n2) when inner == n2 => whole,
@@ -2639,9 +2642,9 @@ namespace AngouriMath
                         _ when SignWithMagnitudeBelow(a, Integer.One) is { } side => side > 0 ? Integer.Zero : Integer.MinusOne,
                         // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
                         _ when isExact && a.IsConstant && IntegerPartByEnclosure(a) is { } whole => whole,
-                        Real n when !isExact => Integer.Create(n.EDecimal.Floor().ToEInteger()),
+                        Real n when !isExact => Integer.Create(AtItsWholeOrHalf(n.EDecimal).Floor().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
-                            n.RealPart.EDecimal.Floor(), n.ImaginaryPart.EDecimal.Floor()),
+                            AtItsWholeOrHalf(n.RealPart.EDecimal).Floor(), AtItsWholeOrHalf(n.ImaginaryPart.EDecimal).Floor()),
                         // Idempotent: the floor of an integer is that integer, and floor
                         // always produces one.
                         Floorf or Ceilf => a,
@@ -2666,6 +2669,27 @@ namespace AngouriMath
             return up ? (value.Numerator.Sign > 0 ? quotient + PeterO.Numbers.EInteger.One : quotient)
                       : (value.Numerator.Sign < 0 ? quotient - PeterO.Numbers.EInteger.One : quotient);
         }
+
+        /// <summary>
+        /// The whole number, or the half of an odd one, that <paramref name="value"/> is within its last digits of, and
+        /// <paramref name="value"/> where there is none. Where a rounding jumps, the last digit of the decimal would decide
+        /// it: <c>10^60 sqrt(8) / sqrt(2)</c> is <c>1.99...9 10^60</c> in a hundred digits, and its floor was <c>2 10^60 - 1</c>.
+        /// A value below <c>10^50</c> next to a whole number is made that number by the downcasting before this, and one next
+        /// to a half below <c>10^8</c>. https://github.com/asc-community/AngouriMath/issues/3215
+        /// </summary>
+        private static PeterO.Numbers.EDecimal AtItsWholeOrHalf(PeterO.Numbers.EDecimal value)
+        {
+            var precision = MathS.Settings.DecimalPrecisionContext.Value.Precision;
+            // Where fewer than ten digits stand after the point, the last of them are too near the first to be told from it.
+            if (!MathS.Settings.DowncastingEnabled || precision.IsZero || Number.Log10OfTheSizeOf(value) is not { } size
+                || size < 7 || size > precision.ToInt64Checked() - 10)
+                return value;
+            var twice = value.Add(value);
+            var whole = twice.RoundHalfEven();
+            return twice.Subtract(whole).Abs().LessThan(value.Abs().ScaleByPowerOfTen(PeterO.Numbers.EInteger.FromInt32(3).Subtract(precision)))
+                ? whole.Multiply(half) : value;
+        }
+        [ConstantField] private static readonly PeterO.Numbers.EDecimal half = PeterO.Numbers.EDecimal.FromString("0.5");
 
         /// <summary>
         /// The integer nearest to a rational, exactly, and the even one of the two at a tie: its floor, or
@@ -2698,9 +2722,9 @@ namespace AngouriMath
                         _ when SignWithMagnitudeBelow(a, Integer.One) is { } side => side > 0 ? Integer.One : Integer.Zero,
                         // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
                         _ when isExact && a.IsConstant && IntegerPartByEnclosure(a) is { } whole => Integer.Create(whole.EInteger + PeterO.Numbers.EInteger.One),
-                        Real n when !isExact => Integer.Create(n.EDecimal.Ceiling().ToEInteger()),
+                        Real n when !isExact => Integer.Create(AtItsWholeOrHalf(n.EDecimal).Ceiling().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
-                            n.RealPart.EDecimal.Ceiling(), n.ImaginaryPart.EDecimal.Ceiling()),
+                            AtItsWholeOrHalf(n.RealPart.EDecimal).Ceiling(), AtItsWholeOrHalf(n.ImaginaryPart.EDecimal).Ceiling()),
                         Floorf or Ceilf => a,
                         // As in Floorf: https://github.com/asc-community/AngouriMath/issues/1409
                         _ => Functions.Boolean.QuantifierFacts.Rounded(a, up: true, isExact)
@@ -2729,9 +2753,9 @@ namespace AngouriMath
                         _ when SignWithMagnitudeBelow(a, Rational.Create(1, 2)) is not null => Integer.Zero,
                         // At the boundary the decimal cannot tell, from an enclosure. https://github.com/asc-community/AngouriMath/issues/2775
                         _ when isExact && a.IsConstant && IntegerPartByEnclosure(a + Rational.Create(1, 2)) is { } whole => whole,
-                        Real n when !isExact => Integer.Create(n.EDecimal.RoundHalfEven().ToEInteger()),
+                        Real n when !isExact => Integer.Create(AtItsWholeOrHalf(n.EDecimal).RoundHalfEven().ToEInteger()),
                         Complex n when !isExact => Complex.Create(
-                            n.RealPart.EDecimal.RoundHalfEven(), n.ImaginaryPart.EDecimal.RoundHalfEven()),
+                            AtItsWholeOrHalf(n.RealPart.EDecimal).RoundHalfEven(), AtItsWholeOrHalf(n.ImaginaryPart.EDecimal).RoundHalfEven()),
                         // Anything that already produced an integer is left alone.
                         Floorf or Ceilf or Roundf => a,
                         _ => null
@@ -2796,9 +2820,10 @@ namespace AngouriMath
                         (Rational l, Rational r) => Rational.Create(
                             l.Numerator.EInteger.GreatestCommonDivisor(r.Numerator.EInteger),
                             l.Denominator.EInteger / l.Denominator.EInteger.GreatestCommonDivisor(r.Denominator.EInteger) * r.Denominator.EInteger),
-                        // gcd(n, n) is |n|: n itself is negative where n is. Of two matrices it is taken entry by entry.
+                        // gcd(n, n) is |n|: n itself is negative where n is. Of two matrices it is taken entry by entry, and
+                        // of two sets pair by pair. https://github.com/asc-community/AngouriMath/issues/3184
                         // https://github.com/asc-community/AngouriMath/issues/3127
-                        var (l, r) when l == r && l is not Matrix => l is Complex and not Real or Set ? l : l.Abs(),
+                        var (l, r) when l == r && l is not Matrix && !ArithmeticOfSets.IsASetOfValues(l) => l is Complex and not Real ? l : l.Abs(),
                         // The polynomial case is left to the node: PolynomialGcd already
                         // computes one for the cancellation rule, and wiring it in here is
                         // its own change rather than something to guess at.
@@ -2828,9 +2853,10 @@ namespace AngouriMath
                             : Rational.Create(
                                 (l.Numerator.EInteger * r.Numerator.EInteger).Abs() / l.Numerator.EInteger.GreatestCommonDivisor(r.Numerator.EInteger),
                                 l.Denominator.EInteger.GreatestCommonDivisor(r.Denominator.EInteger)),
-                        // lcm(n, n) is |n|: n itself is negative where n is. Of two matrices it is taken entry by entry.
+                        // lcm(n, n) is |n|: n itself is negative where n is. Of two matrices it is taken entry by entry, and
+                        // of two sets pair by pair. https://github.com/asc-community/AngouriMath/issues/3184
                         // https://github.com/asc-community/AngouriMath/issues/3127
-                        var (l, r) when l == r && l is not Matrix => l is Complex and not Real or Set ? l : l.Abs(),
+                        var (l, r) when l == r && l is not Matrix && !ArithmeticOfSets.IsASetOfValues(l) => l is Complex and not Real ? l : l.Abs(),
                         _ => null
                     },
                     (@this, a, b) => ((Lcmf)@this).New(a, b), isExact);

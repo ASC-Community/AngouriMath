@@ -250,6 +250,8 @@ namespace AngouriMath.Functions.Boolean
             Summationf(var summand, var index, _, _) => summand.Nodes.Any(factor => factor is Binomialf(_, not Number and var lower) && !lower.ContainsNode(index)),
             // A principal root of a whole power, which PrincipalPowerOfAPower reads.
             Powf(Powf(not Number, Integer), Rational) => true,
+            // The totient of a power of a number, whose rule asks whether the exponent is whole and from 1 on.
+            Phif(Powf(Integer, not Number)) => true,
             _ => false
         };
 

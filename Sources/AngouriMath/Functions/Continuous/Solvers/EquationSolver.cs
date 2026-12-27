@@ -30,13 +30,13 @@ namespace AngouriMath.Functions.Algebra
         /// the roots that are not real. See <see cref="StatementSolver.InTheCodomain"/>.
         /// </summary>
         internal static Set SolveInTheCodomain(Entity equation, Variable x)
-            => StatementSolver.InTheCodomain(
+            => NumericalSolving.SearchedRoots.UnlessNothingIsLeft(equation, x, static (equation, x) => StatementSolver.InTheCodomain(
                 SolutionParameters.Bound((equation, x), static question
                     => SolutionParameters.WithItsNamesReal(question.equation, question.x, () =>
                         StatementSolver.WhereTheEquationHasARealValue(StatementSolver.WhereTheFamiliesAreReal(
                             SolutionParameters.WithoutRootsRealNowhere(Solve(question.equation, question.x), question.equation, question.x),
                             question.equation, question.x), question.equation, question.x))),
-                equation is Equalsf(var left, var right) ? left - right : equation, x);
+                equation is Equalsf(var left, var right) ? left - right : equation, x))!;
 
         /// <summary>
         /// Solves one equation, with a parameter a family of roots brings left free: the
@@ -44,6 +44,10 @@ namespace AngouriMath.Functions.Algebra
         /// substitutes for and a system's row carries.
         /// </summary>
         internal static Set Solve(Entity equation, Variable x)
+            => NumericalSolving.SearchedRoots.UnlessNothingIsLeft(equation, x, SolveAsWritten)!;
+
+        /// <summary><see cref="Solve"/>, with the empty set where nothing is left of what a search found.</summary>
+        private static Set SolveAsWritten(Entity equation, Variable x)
         {
             // An equality `a = b` is `a - b = 0`, as a statement's own solve reads it: passed on as it
             // stood, `MathS.SolveEquation("x + 1 = 3", x)` was `{ x : x + 1 = 3 and 3 = 0 }`, which is
@@ -1225,15 +1229,40 @@ namespace AngouriMath.Functions.Algebra
                         : node);
         }
 
+        /// <summary>
+        /// Where a case with <paramref name="predicate"/> is not taken: where it is false, and where it has no value, as
+        /// <c>1/x &gt; 0</c> has none at 0. The cases after it are read there too, so 0 is a root of
+        /// <c>piecewise(1 provided 1/x &gt; 0, x)</c>. With <paramref name="real"/>, a name that is real there, its being
+        /// real is not asked.
+        /// https://github.com/asc-community/AngouriMath/issues/3176
+        /// </summary>
+        private static Entity IsPassedOver(Entity predicate, Variable? real)
+        {
+            var decided = predicate.DomainCondition;
+            if (real is not null && decided != Boolean.True)
+                // A quotient of polynomials in a real name is real where it has a value, which is a condition of its own.
+                decided = decided.Replace(node => node is Inf(var member, SpecialSet.Reals)
+                    && member.Nodes.All(part => part is Number.Rational or Sumf or Minusf or Mulf or Divf or Powf(_, Number.Integer) || part == real)
+                        ? Boolean.True : node).InnerSimplified;
+            return decided == Boolean.True ? !predicate : !predicate | !decided;
+        }
+
+        /// <summary>
+        /// The solutions of the case at <paramref name="index"/> that are values of the piecewise: where its condition holds
+        /// and those before it are passed over.
+        /// </summary>
+        private static Set WhereTheCaseIsTaken(Set solutions, Piecewise piecewise, int index, Variable x)
+        {
+            var real = Functions.Boolean.Quantifiers.WithinReals(solutions) ? x : null;
+            var taken = piecewise.Cases.Take(index).Aggregate((Entity)Boolean.True, (all, earlier) => all & IsPassedOver(earlier.Predicate, real));
+            return FilterRoots(solutions, piecewise.Cases.ElementAt(index).Predicate & taken, x);
+        }
+
         internal static Set SolvePiecewise(Piecewise piecewise, Variable x, Func<Entity, Variable, Set> solve)
         {
-            Entity cond = true;
             var res = new List<Set>();
             foreach (var c in piecewise.Cases)
-            {
-                res.Add(FilterRoots(solve(c.Expression, x), c.Predicate & cond, x));
-                cond &= !c.Predicate;
-            }
+                res.Add(WhereTheCaseIsTaken(solve(c.Expression, x), piecewise, res.Count, x));
             return res.Unite();
         }
 
@@ -1243,14 +1272,12 @@ namespace AngouriMath.Functions.Algebra
         /// </summary>
         internal static Set? SolvePiecewiseOrNull(Piecewise piecewise, Variable x, Func<Entity, Variable, Set?> solve)
         {
-            Entity cond = true;
             var res = new List<Set>();
             foreach (var c in piecewise.Cases)
             {
                 if (solve(c.Expression, x) is not { } solved)
                     return null;
-                res.Add(FilterRoots(solved, c.Predicate & cond, x));
-                cond &= !c.Predicate;
+                res.Add(WhereTheCaseIsTaken(solved, piecewise, res.Count, x));
             }
             return res.Unite();
         }

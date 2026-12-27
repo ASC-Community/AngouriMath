@@ -40,6 +40,745 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.5 — since 2.11.4
+
+### A number near a root of an equation is not answered beside the root
+
+**Silent.** Squaring adds the roots of the equation with the other sign of a square root, and raising to another power those of
+its other branches. Each root found is put back into the equation, and one worked out in decimals was dropped only where what it
+leaves is over a hundredth of the largest term. Beside large terms an added root is near a true one and leaves less. A decimal is
+dropped now as well where another number in the answer is the root it is near: the equation runs evenly to 0 from the one to the
+other, and does not jump beside the first. Numbers written exactly, and equations with another letter in them, are answered as
+before.
+
+| Input | Was (2.11.4) | Now |
+|---|---|---|
+| `sqrt(x + 1) - x^5 = 3 - 8^5` | ten numbers, with 7.99970701… and 2.47212660… ± 7.60817623…i | five: 8, 2.47205477… ± 7.60844938…i, -6.47212661… ± 4.70212321…i |
+| the same over the reals | `8` and 7.99970701… | `{ 8 }` |
+| `((x-1)/x)^(-1/2) - (x^6 - 1/(x+1)) = (9/8)^(-1/2) - (8^6 + 1/7)` | fourteen numbers, with -7.99999040… | seven, with `-8` |
+| `x^2 - 200x + 9985 - (x + 7)^(1/3) = 0` | six numbers, with 103.59531267… ± 0.57752952…i | two: 104.45111190…, 95.56368172… |
+| `x + 1/10^12 * cbrt(x + 1) = 0.123456789` | three numbers | one: 0.12345678899896… |
+| `sqrt(x + 1) - y = 3 - 8^5`, `y = x^5` | ten rows | five |
+
+## 2.11.4 — since 2.11.3
+
+### A finite set is asked with the digits set now
+
+**Silent.** `Set.Contains` and the equality of finite sets compared the decimals the members had when the set was made. They
+are worked out again where the digits are others.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `{ sqrt(2), 5, sqrt(3) }`, made with 8 digits, asked with 100 for `sqrt(2)` | `False` | `True` |
+
+[#3225](https://github.com/asc-community/AngouriMath/issues/3225)
+
+### A family of sets is listed inside an interval only where its index is a whole number
+
+**Silent.** The members inside the interval were looked for at whole numbers only, whatever the index ranges over.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `union({ x }, x in QQ) /\ [0; 1]` | `{ 0, 1 }` | unevaluated |
+
+[#3225](https://github.com/asc-community/AngouriMath/issues/3225)
+
+### An exact value does not depend on the digits of `DecimalPrecisionContext`, nor on the digits set before
+
+**Silent.** The sines, cosines and tangents that have an exact value were looked up by a decimal, to all but ten of the
+working digits. With twelve digits or fewer the wrong row of the table was read. The rows were worked out once, with the
+digits set at the first use, and no other setting matched them well. They are read by the fraction of the circle now, which
+takes no digits. With 18 to 100 digits set from the start, the values are those of before.
+
+| Input | Digits | Was (2.11.3) | Now |
+|---|---|---|---|
+| `sin(pi/2)` | 10 | `sqrt(3) / 2` | `1` |
+| `tan(pi/4)` | 10 | `sqrt(3)` | `1` |
+| `cos(2 pi/3)` | 10 | `-1` | `-1/2` |
+| `cotan(pi/2)` | 16 | `NaN` | `0` |
+| `sin(pi/3)` | 6 | `sqrt(10 + 2 * sqrt(5)) / 4` | `sqrt(3) / 2` |
+| `integral(sin(x), x, 0, pi)` | 10 | `0` | `2` |
+| `limit(cos(x), x, pi/2)` | 10 | `-1/2` | `0` |
+| `x^2 = 2` | 10 | `{ sqrt(cos(0) * 2) }` | `{ sqrt(2), -sqrt(2) }` |
+| `arccos(x) = pi` | 100, after 50 | `{ }` | `{ -1 }` |
+
+[#3225](https://github.com/asc-community/AngouriMath/issues/3225)
+
+### An equation is left unsolved over the reals where a search found roots off the line alone
+
+**Silent.** An equation no rule solves is searched for roots with Newton's method, from a grid of points near 0. Where it found
+complex roots alone, and those were left out by the codomain or by a condition, the answer was `{ }`, that there is no root. It
+is the equation as written now, as it is where the search finds nothing at all. The last four rows are so over the complex
+numbers as well.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `sin(x) = ln(x - 20)`, over the reals | `{ }` | `{ x : sin(x) - ln(x - 20) = 0 }` |
+| `cos(x) = ln(x / 30)`, over the reals | `{ }` | `{ x : cos(x) - ln(x / 30) = 0 }` |
+| `sin(x) = ln(x - 20) and x > 5` | `{ }` | the set of `x` with that property |
+| `exists x in RR : sin(x) = ln(x - 20)` | `False` | unevaluated |
+| `forall x in RR : not sin(x) = ln(x - 20)` | `True` | unevaluated |
+| `{ x in RR : sin(x) = ln(x - 20) } subset { 1 }` | `True` | unevaluated |
+
+`sin(x) = ln(x - 20)` has the root 21.5427…. Some equations with no real root were answered `{ }` by the same search, by
+chance, and are unsolved now: `cos(x) ln(x/3 - 3) = 20`. `{ }` is still the answer where it is known: exact roots that are all off
+the line (`sin(x) = 2`), all the roots of a polynomial (`x^6 + x + 1 = 0`), or sides that differ by something of one sign
+(`x^2 + e^x = -2`).
+
+[#3226](https://github.com/asc-community/AngouriMath/issues/3226)
+
+### A definite integral of a function that is not real all over the range
+
+**Silent.** The integral is the difference of an antiderivative between its breaks, and four things were read as they are for a
+real integrand. A term of a sum over the roots of a polynomial, `ln(sqrt(x) - r)`, was not looked at for the cut it can cross.
+A pole where a root on the way is `i` or `-i` was not found over the reals, where `sqrt(x) = i` has no root. And a limit that is
+an infinity kept no finite part beside it, nor the sign that part decides under another function. And a short interval that a
+root is off the real line on was missed, where the antiderivative is one for a real integrand.
+
+| Input | Was (2.11.3) | Now |
+|---|---|---|
+| `1/(x^2 + 1 + sqrt(x))` from -1 to 0 | -1.9157 + 0.1629i | unevaluated (0.6379 - 0.2958i) |
+| `sqrt(x)/(x + 1)` from -2 to 0, over the reals | 3.1416 - 1.0657i | `NaN` |
+| `1/(x sqrt(x^2 - 4))` from -1 to 1, over the reals | 0 | `NaN` |
+| `sqrt(x)/(x - 1)` from -1 to 1 | -oo - 3.5708i | -oo - 0.4292i |
+| `1/(x sqrt(x + 1))` from -2 to 0 | -oo - 1.5708i | -oo + 1.5708i |
+| `1/sqrt(x^2 + x)` from `-oo` to 0 | `+oo` | `+oo - i pi` |
+| `1/sqrt(x^2 + x)` from `-oo` to 2, over the reals | `+oo` | unevaluated (it is `+oo - i pi`) |
+| `1/(x sqrt(x - 1))` from -1 to 0 | `+ooi - pi` | `+ooi` |
+| `1/ln(1/x)` from `-oo` to 0 | `+oo + i pi` | unevaluated (its real part goes to `-oo`) |
+| `arcsin(x)` from 0 to `+oo` | `-1 - +ooi` | `-ooi` |
+
+The last has an infinite real part as well, which grows slower. An infinity stands for its direction here, as in a limit, and has
+no finite part beside it where that part is not finite.
+
+[#3227](https://github.com/asc-community/AngouriMath/issues/3227)
+
+---
+
+## 2.11.3 — since 2.11.2
+
+### The MCP server's `am_integrate` gives the integral between two limits, not a difference
+
+**Silent.** Its `definite_value` was F(to) − F(from), also where the antiderivative F jumps between the limits or the integrand
+has a pole there. It is the library's own definite integral now, which sees both.
+
+| `definite_value` | Was (2.11.2) | Now |
+|---|---|---|
+| `1/(2 + cos(x))` from 0 to `2 pi` | 0 | `2/3 * sqrt(3) * pi` |
+| `sin(x/2)^2 / (5/4 + sin(3x/2))` from `-3 pi` to `5 pi` | 0 | 16.7551…, as a sum over roots |
+| `1/x^2` from -1 to 1 | -2 | `+oo` |
+
+[#3173](https://github.com/asc-community/AngouriMath/issues/3173)
+
+### A quantified equation is decided where its leading coefficient is 0 as well
+
+**Silent.** The equation was solved for a general value of the other names, `a x = 0` as `{ 0 }`, and the statement was
+decided by that, though every `x` solves it at `a = 0`. A closed statement could come out with the opposite truth value.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `forall a in RR : exists! x in RR : a x = 0` | `True` | `False` |
+| `exists! x in RR : a x = 0` | `True` | `not a = 0` |
+| `forall x in RR : a x = 0 implies x = 0` | `True` | `not a = 0` |
+| `forall x in RR : a x = b x implies x = 0` | `True` | `not a = b` |
+| `exists x in RR : a / x = 0` | `False` | `a = 0` |
+| `exists x in RR : a x = 0 and x > 0` | `False` | `a = 0` |
+| `forall x in RR : a x^2 + b x = 0 implies x = 0 or x = -b/a` | `True` | unevaluated |
+
+[#3186](https://github.com/asc-community/AngouriMath/issues/3186)
+
+### The derivative of `max(u, v)` and `min(u, v)` has a value where `u` and `v` are equal throughout
+
+**Silent.** It was taken under the condition that `u` and `v` differ, which holds nowhere where they are one function written
+in two ways. The derivative of a remainder whose dividend does not vary had the like condition, that the dividend is no
+multiple of the divisor.
+
+| Derivative of | Was (2.11.2) | Now |
+|---|---|---|
+| `max(2 x - x, x)` | `NaN` at every `x` | `1` |
+| `max(sin(x)^2 + cos(x)^2, 1)` | `NaN` | `0` |
+| `(x - x) mod 2` | `NaN` | `0` |
+| `floor(x) mod 2`, at 5/2 | `NaN` | `0` |
+
+[#3192](https://github.com/asc-community/AngouriMath/issues/3192)
+
+### The solutions of `round(x) = n` have both ends where `n` is even
+
+**Silent.** `round` takes a half to the even neighbour, so `round(3/2)` and `round(5/2)` are both 2, and neither was in the
+solution set of `round(x) = 2`.
+
+| Equation | Was (2.11.2) | Now |
+|---|---|---|
+| `round(x) = 2` | `2 + t`, with `t` in `(-1/2; 1/2)` | `2 + t`, with `t` in `[-1/2; 1/2]` |
+| `round(2 x) = 4`, at 9/4 | not a solution | a solution |
+| `round(x) = a` | `a + t`, with `t` in `(-1/2; 1/2)` | the same, and with `t` in `[-1/2; 1/2]` where `a/2` is whole |
+
+`round(x) = 3` is `(5/2; 7/2)` as before.
+
+[#3188](https://github.com/asc-community/AngouriMath/issues/3188)
+
+### Over the reals, `(-1)^x = 1` has every even number as a root
+
+**Silent.** With `Settings.Codomain` real, a power of a base of modulus 1 was solved as if it were monotonic, with one root,
+and an equation that Lambert's function solves had none where the argument of that function is not real. Over the complex
+numbers, the default, nothing changes.
+
+| Equation, over the reals | Was (2.11.2) | Now |
+|---|---|---|
+| `(-1)^x = 1` | `{ 0 }` | `2 n` for `n in ZZ` |
+| `(-1)^x = -1` | `{ 1 }` | `1 + 2 n` |
+| `(-1)^x = 1 and x > 0 and x < 7` | `{ }` | `{ 2, 4, 6 }` |
+| `i^x = 1` | `{ 0 }` | `4 n` |
+| `(-1)^x + x = 0` | `{ }` | `{ 1 }` |
+| `(-1)^x x = 3` | `{ }` | `{ -3 }` |
+
+[#3189](https://github.com/asc-community/AngouriMath/issues/3189)
+
+### A geometric sum over an empty range is 0 at a base of 0
+
+**Silent.** The closed form was used at the empty range too, where its two powers are the base to the power 0.
+
+| Sum | At | Was (2.11.2) | Now |
+|---|---|---|---|
+| `sum(q^(k - 1), k, 1, n)` | `q = 0`, `n = 0` | `NaN` | 0 |
+| `sum(q^k, k, 0, n)` | `q = 0`, `n = -1` | `NaN` | 0 |
+| `sum(k * q^(k - 1), k, 1, n)` | `q = 0`, `n = 0` | `NaN` | 0 |
+
+The condition printed with such a closed form is `n >= 1` for the first, and was `n >= 0`.
+
+[#3193](https://github.com/asc-community/AngouriMath/issues/3193)
+
+### Compiled over `Complex`, a power without a value is `NaN`
+
+**Silent.** A number that does not exist to the power 0 was 1, and 0 to such a power, or to one that is not real, was 0. The
+fast expression and `Compile<Complex, Complex>` give what evaluation gives now.
+
+| Compiled | At | Was (2.11.2) | Now, and evaluated |
+|---|---|---|---|
+| `(x/x)^0`, `(1/x)^0` | 0 | 1 | `NaN` |
+| `x^(1/x)` | 0 | 0 | `NaN` |
+| `0^x` | `i`, `-1 + i` | 0 | `NaN` |
+
+[#3194](https://github.com/asc-community/AngouriMath/issues/3194)
+
+### Over the reals, two scaled powers that meet far out have their root
+
+**Silent.** With `Settings.Codomain` real, `c a^x = d b^x` was searched for numerically, and answered with no root where the
+search had found none.
+
+| Equation, over the reals | Was (2.11.2) | Now |
+|---|---|---|
+| `e^(2x) = 8 * 4^x` | `{ }` | `ln(8) / (2 - ln(4))`, 3.388 |
+| `5^x = 2 * 4^(x + 1)` | `{ }` | `ln(8) / ln(5/4)`, 9.319 |
+| `pi^x = 2 * 3^x` | `{ }` | `ln(2) / ln(pi/3)`, 15.03 |
+| `5^x = 8 * 4^x + 1` | `{ }` | 9.3188525 |
+
+[#3190](https://github.com/asc-community/AngouriMath/issues/3190)
+
+### Over the reals, the roots beside a factor left unsolved are real
+
+**Silent.** With `Settings.Codomain` real, the roots of the other factors were given as over the complex numbers.
+
+| Equation, over the reals | Was (2.11.2) | Now |
+|---|---|---|
+| `(x^2 + 1) (sin(x) + sin(pi x) - 1/3) = 0` | `{ i, -i } \/ { x : sin(x) + sin(pi x) = 1/3 }` | `{ x : sin(x) + sin(pi x) = 1/3 }` |
+
+[#3191](https://github.com/asc-community/AngouriMath/issues/3191)
+
+### No root of an equation is a point where it has no value
+
+**Silent.** An equation that holds wherever it has a value was solved by every number, and one with a name in it could have a
+pole among its roots.
+
+| Equation | Was (2.11.2) | Now |
+|---|---|---|
+| `x / x = 1` | `CC` | `{ x : not x = 0 and x in CC }`, as `0 / x = 0` is |
+| `x / x = 1 and x = 0` | `{ 0 }` | `{ }` |
+| `3 / (x + 3) * (x + 3) = 3` | `CC` | `{ x : not x + 3 = 0 and x in CC }` |
+| `x * ((x + a) / x) = a` | `{ 0 }` | `{ }` |
+| `x * (x + a) * ((x + a) / (a x)) = a` | `{ 0, -2a }` | `{ -2a }` |
+
+[#3187](https://github.com/asc-community/AngouriMath/issues/3187)
+
+### `ToSympyCode` rounds the imaginary part of an argument too
+
+**Silent.** `round` takes the two parts apart, and the SymPy form moved the real one only.
+
+| `ToSympyCode("round(x)")`, run at | Was (2.11.2) | Now, and evaluated |
+|---|---|---|
+| `x = sqrt(-7/2)`, 1.87 i | `i` | `2 i` |
+| `x = 5/2 + 3/2 i` | `3 + i` | `2 + 2 i` |
+
+An argument that is a real number is written as before.
+
+[#3197](https://github.com/asc-community/AngouriMath/issues/3197)
+
+### Two set builders with different bound names keep their own names
+
+**Silent.** A union, an intersection and a difference of two set builders, and their equality, are read in one bound name.
+It was that of the first also where the second has it as a free name, so `y < x` was read as `x < x`. A name that neither
+of them has is taken there now. `Set.Filter` with a condition on the bound name of the set builder does the same.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `{ x : x > y } /\ { y : y < x }` | `{  }` | `{ x_1 : x_1 < x and x_1 > y }` |
+| `0 in ({ x : x > y } \/ { y : y < x })`, then x = 5 and y = 1 | `False` | `True` |
+| `3 in ({ x : x > y } \ { y : y < x })`, then x = 5 and y = 1 | `True` | `False` |
+| `{ x : x > x } = { y : x > y }` | `True` | `{  } = { y : x > y }` |
+| `{ x : x = x } = { y : x = y }` | `True` | `{ x : True } = { y : x = y }` |
+
+[#3175](https://github.com/asc-community/AngouriMath/issues/3175)
+
+### The solver reads a case of a piecewise after one whose condition has no value
+
+**Silent.** A case whose condition has no value at a point is not taken there, and the piecewise has the value of a later
+case: `piecewise(1 provided 1/x > 0, 5)` at 0 is 5. The solver asked the negation of the earlier condition to be true, which it is
+not where the condition has no value, and left such a point out.
+
+| Solved for `x` | Was (2.11.2) | Now |
+|---|---|---|
+| `piecewise(1 provided 1/x > 0, x) = 0` | `{  }` | `{ 0 }` |
+| `piecewise(1 provided 1/x > 1, x (x - 2)) = 0` | `{ 2 }` | `{ 0, 2 }` |
+| `piecewise(1 provided 1/x > 1, x (x - 2)) >= 0` | `(-oo; 0) \/ (0; 1) \/ [2; +oo)` | `(-oo; 1) \/ [2; +oo)` |
+| `piecewise(1 provided ln(x) > 0, x + 1) = 0` | `{  }` | `{ -1 }` |
+| `piecewise(1 provided sqrt(x) > 2, x^2 - 9) = 0` | `{ 3 }` | `{ 3, -3 }` |
+| `piecewise(1 provided x > 0, x^2 + 1) = 0` | `{  }` | `{ i, -i }` |
+| `piecewise(1 provided y > 0, x) = 0` | `{ 0 provided not y > 0 }` | `{ 0 provided not y > 0 or not y in RR }` |
+
+A root with a symbol in the condition of an earlier case has a longer condition, as in the last row: `y > 0` has no value for a
+`y` that is not real. [#3176](https://github.com/asc-community/AngouriMath/issues/3176)
+
+### A quantifier over a set that may be empty is left as it is
+
+**Silent.** A statement `exists x in S`, `exists! x in S` or `forall x in S` whose body is `true` or `false` is answered from
+whether S has a member. An interval with a name in an end was taken to have one, and for `exists!` exactly one, and so was a
+list whose members are all under a condition. It is not decided now until the names have values.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `exists! x in [a; b]: true` | `True` | unevaluated |
+| `exists x in [a; b]: true` | `True` | unevaluated |
+| `exists x in [a; b]: x = x` | `True` | unevaluated |
+| `forall x in [a; b]: false` | `False` | unevaluated |
+| `exists x in { c provided c > 0 }: true` | `True` | unevaluated |
+| `{ c provided c > 0 } subset {}` | `False` | unevaluated |
+| `{ c provided c > 0 } = {}` | `False` | unevaluated |
+| `union({ 5 }, x in { c provided c > 0 })` | `{ 5 }` | unevaluated |
+| `union([0; 1], x in [1; 0])` | `[0; 1]` | unevaluated |
+
+With a = 1 and b = 0 the second is `False`, and with c = -1 the sixth is `True`. An interval to an infinity, `(a; +oo)`, still has
+a member. [#3177](https://github.com/asc-community/AngouriMath/issues/3177)
+
+### `ZZ+`, `ZZ*` and `PP` are subsets of an interval to `+oo` that has their least member
+
+**Silent.** Every number set was taken to be unbounded on both sides, so that only `(-oo; +oo)` had one as a subset.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `ZZ+ subset [1; +oo)` | `False` | `True` |
+| `ZZ+ subset (0; +oo)` | `False` | `True` |
+| `ZZ* subset [0; +oo)` | `False` | `True` |
+| `ZZ* subset (-1; +oo)` | `False` | `True` |
+| `PP subset [2; +oo)` | `False` | `True` |
+| `ZZ+ in powerset([1; +oo))` | `False` | `True` |
+| `ZZ+ /\ [1; +oo) = ZZ+` | `False` | `True` |
+
+[#3178](https://github.com/asc-community/AngouriMath/issues/3178)
+
+### `phi(p^k)` is `p^(k - 1) (p - 1)` only where `k` is known to be a whole number from 1 on
+
+**Silent.** The rule was used for every exponent, and `phi(2^0)` is 1.
+
+| Input, simplified | Was (2.11.2) | Now | At |
+|---|---|---|---|
+| `phi(2^x)` | `2 ^ (x - 1)` | `phi(2 ^ x)` | x = 0: was `1/2`, is 1 |
+| `phi(3^n)` | `2 * 3 ^ (n - 1)` | `phi(3 ^ n)` | n = 0: was `2/3`, is 1 |
+| `phi(7^n) * 2` | `12 * 7 ^ (n - 1)` | `2 * phi(7 ^ n)` | n = 0: was `12/7`, is 2 |
+| `phi(3^(n + 1))` | `2 * 3 ^ n` | `phi(3 ^ (1 + n))` | n = -1: was `2/3`, is 1 |
+| `phi(2^x) / 2^x` | `1/2` | `phi(2 ^ x) / 2 ^ x` | x = 0: was `1/2`, is 1 |
+
+Under a quantifier that says what `k` is, the rule is still used: `forall n in ZZ+: phi(2^n) = 2^(n - 1)` is `True`.
+[#3179](https://github.com/asc-community/AngouriMath/issues/3179)
+
+### A product of intervals has the 0 that a closed end gives
+
+**Silent.** An end of a product was closed only where both ends it is made of are. An end that is 0 and closed gives 0 with
+every member of the other interval, an open one too.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `[0; 1] * (2; 3)` | `(0; 3)` | `[0; 3)` |
+| `0 in [0; 1] * (2; 3)` | `False` | `True` |
+| `[-1; 0] * (2; 3)` | `(-3; 0)` | `(-3; 0]` |
+| `[0; 1] / (2; 3)` | `(0; 1/2)` | `[0; 1/2)` |
+| `[-1; 0] / (2; 3)` | `(-1/2; 0)` | `(-1/2; 0]` |
+| `[0; 1] * (0; 1)` | `(0; 1)` | `[0; 1)` |
+
+[#3180](https://github.com/asc-community/AngouriMath/issues/3180)
+
+### The image of a set leaves out an end point that is taken out of it
+
+**Silent.** A point taken out of an interval was left out of the image only where it lies between the ends.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `union({ x^2 }, x in [0; 1] \ {0})` | `[0; 1]` | `(0; 1]` |
+| `0 in union({ x^2 }, x in [0; 1] \ {0})` | `True` | `False` |
+| `union({ x }, x in [0; 1] \ {0})` | `[0; 1]` | `(0; 1]` |
+| `union({ x^2 + x }, x in [0; 1] \ {0, 1/2})` | `[0; 3/4) \/ (3/4; 2]` | `(0; 3/4) \/ (3/4; 2]` |
+| `union({ x }, x in (0; 1] \ {1})` | `(0; 1]` | `(0; 1)` |
+| `union({ 1/x }, x in [1; 2] \ {1})` | `[1/2; 1]` | `[1/2; 1)` |
+
+[#3181](https://github.com/asc-community/AngouriMath/issues/3181)
+
+### `BB` is `{ true, false }`
+
+**Silent.** No special set was a subset of a listed one, and `BB` has two members.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `BB = {true, false}` | `False` | `True` |
+| `BB subset {true, false}` | `False` | `True` |
+
+[#3182](https://github.com/asc-community/AngouriMath/issues/3182)
+
+### The rank of a matrix counts an entry that is 0 only near the origin
+
+**Silent.** Elimination takes an entry for 0 where it is 0 at sampled values of its symbols, and all of these were between
+-3 and 3. An entry that is 0 at all of them is asked at points far from the origin now, and near its constants where it has a
+function that jumps. The row echelon forms change with the rank.
+
+| Matrix | Rank, was (2.11.2) | Rank, now |
+|---|---|---|
+| `[[1, sgn(x - 5)], [1, -1]]` | 1 | 2 |
+| `[[1, iverson(x > 3)], [1, 0]]` | 1 | 2 |
+| `[[1, piecewise(1 provided x > 3, 0)], [1, 0]]` | 1 | 2 |
+| `[[1, abs(re(x) - 5)], [1, 5 - re(x)]]` | 1 | 2 |
+| `[[sqrt((x + 5)^2), x + 5], [1, 1]]` | 1 | 2 |
+| `[[ln((x + 5)^2), 2 * ln(x + 5)], [1, 1]]` | 1 | 2 |
+
+[#3183](https://github.com/asc-community/AngouriMath/issues/3183)
+
+### Arithmetic of a set with itself takes every pair
+
+**Silent.** Arithmetic of two sets takes every pair of members, and that of two equal ones did not: `a * a` was `a^2`, a power
+takes the power of each member, and `Simplify` read `a - a` as 0. Where the operation is not carried out it is left as it is.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `{1, -1} * {1, -1}` | `{ 1 }` | `{ 1, -1 }` |
+| `{1, 2} * {1, 2}` | `{ 1, 4 }` | `{ 1, 2, 4 }` |
+| `2 in {1, 2} * {1, 2}` | `False` | `True` |
+| `[-1; 1] * [-1; 1]` | `[0; 1]` | `[-1; 1]` |
+| `-1 in [-1; 1] * [-1; 1]` | `False` | `True` |
+| `[1; 2] - [1; 2]`, simplified | `0` | `[1; 2] - [1; 2]` |
+| `[a; b] / [a; b]`, simplified | `1 provided not [a; b] = 0` | `[a; b] / [a; b]` |
+| `[a; b] * [a; b]` | `[a; b] ^ 2` | `[a; b] * [a; b]` |
+| `x * [1; 2] * [1; 2]`, simplified | `x * [1; 4]` | `x * [1; 2] * [1; 2]` |
+| `{4, 6} mod {4, 6}` | `0 provided not { 4, 6 } = 0` | `{ 0, 4, 2 }` |
+| `gcd({4, 6}, {4, 6})` | `{ 4, 6 }` | `{ 4, 2, 6 }` |
+| `lcm({4, 6}, {4, 6})` | `{ 4, 6 }` | `{ 4, 12, 6 }` |
+
+`{1, -1}^2` is still `{ 1 }`. [#3184](https://github.com/asc-community/AngouriMath/issues/3184)
+
+### Whole numbers cut by an interval with a symbol for its end may have no member
+
+**Silent.** The same as the entry above for an interval alone. A statement was decided as though the least one were a member.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `exists k in (ZZ+ /\ [4; n]) : k = k` | `True` | unevaluated |
+| `forall k in (ZZ+ /\ [4; n]) : 1 = 2` | `False` | unevaluated |
+| `forall k in (ZZ+ /\ [1; n]) : 2^k > 5` | `False` | unevaluated |
+
+With n = 0 the first is `False` and the others are `True`. [#3177](https://github.com/asc-community/AngouriMath/issues/3177)
+
+### `forall x in CC : x + 1 > x` is left as it is
+
+**Silent.** Two sides that differ by a number were compared once for every member. That holds for real numbers, and `i + 1 > i`
+has no value.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `forall x in CC : x + 1 > x` | `True` | unevaluated |
+| `exists x in CC : x > x + 1` | `False` | unevaluated |
+| `forall x in {1, i} : x + 1 > x` | `True` | unevaluated |
+
+Over `RR` and the sets in it nothing changes. [#3209](https://github.com/asc-community/AngouriMath/issues/3209)
+
+### An exponential is positive in a proof only where its exponent is real
+
+**Silent.** A power of a positive number was taken for positive where the exponent mentions nothing but the whole number of the
+quantifier.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `forall x in ZZ* : 3^(i pi x / ln(3)) > 0` | `True` | `False`, being -1 at 1 |
+| `forall x in ZZ* : 2^x + (i x)^2 >= 0` | `True` | `False` |
+| `forall n in ZZ* : 2^(i n) > 0` | `True` | unevaluated |
+| `forall n in ZZ* : 2^(sqrt(1 - n)) > 0` | `True` | unevaluated |
+
+[#3201](https://github.com/asc-community/AngouriMath/issues/3201)
+
+### A power with an exponent that can be negative is not decided by its residues
+
+**Silent.** `b^e` modulo m repeats where e is not negative. An exponent that is negative at some later or earlier member was read
+the same way.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `forall x in ZZ* : 4^(20 - x) mod 3 = 1` | `True` | `False` |
+| `exists x in ZZ* : 2^(x - 20) mod 3 = 2` | `False` | unevaluated; it is true at 21 |
+| `forall x in ZZ* : 3 divides 4^(20 - x) - 1` | `True` | unevaluated |
+
+[#3208](https://github.com/asc-community/AngouriMath/issues/3208)
+
+### `f(x) in (-oo; +oo)` is solved as where `f(x)` is a real number
+
+**Silent.** The whole line has no bound to solve, and every real number was the answer.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `sqrt(x) in (-oo; +oo)` | `RR` | `[0; +oo)` |
+| `ln(x) in (-oo; +oo)` | `RR` | `(0; +oo)` |
+| `1/x in (-oo; +oo)` | `RR` | `RR \ { 0 }` |
+| `x + i in (-oo; +oo)` | `RR` | `{ }` |
+| `tan(x) in (-oo; +oo)` | `RR` | `{ x : tan(x) in (-oo; +oo) }` |
+
+[#3205](https://github.com/asc-community/AngouriMath/issues/3205)
+
+### An equation in an integral that does not close is left unsolved
+
+**Silent.** The answer was the empty set, which says that there is no root. `integral(sqrt(1 + t^4), t, 0, x) = 1` has one near 0.93.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `integral(sqrt(1 + t^4), t, 0, x) = 1` | `{ }` | `{ x : integral(sqrt(1 + t^4), t, 0, x) = 1 }` |
+| `exists x in RR : integral(sqrt(1 + t^4), t, 0, x) = 1` | `False` | unevaluated |
+| `(x - 1) * integral(sqrt(1 + t^4), t, 0, x) = 0` | `{ 1 }` | that and the `x` with the integral 0 |
+
+[#3200](https://github.com/asc-community/AngouriMath/issues/3200)
+
+### An equation with an infinity beside the unknown is left unsolved
+
+**Silent.** `x + (+oo)` is `+oo` for every real x, and `(1/2)^(+oo)` is 0. Such an equation was solved by subtracting, dividing or
+taking a root, and the result read as "no roots" or as one root.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `x * (+oo) = +oo` | `{ }` | `{ x : x * (+oo) = +oo }` |
+| `x^(+oo) = 0` | `{ 0 }` | `{ x : x^(+oo) = 0 }` |
+| `limit(e^(x t), t, +oo) = 0` | `{ }` | `{ x : limit(e^(x t), t, +oo) = 0 }` |
+| `limit(x t, t, +oo) = +oo` | `{ }` | `{ x : limit(x t, t, +oo) = +oo }` |
+
+`x + (+oo) = 3`, `x^2 = +oo` and `ln(x) * ln(0) = 2` are still `{ }`. [#3199](https://github.com/asc-community/AngouriMath/issues/3199)
+
+### `limit(sin(pi*floor(x)), x, +oo)` is not `NaN`
+
+**Silent.** A sine or cosine has no limit where its argument grows without bound and takes every value on the way. An argument that
+moves in steps does not.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limit(sin(pi*floor(x)), x, +oo)` | `NaN` | unevaluated; it is 0 |
+| `limit(cos(2 pi*floor(x)), x, +oo)` | `NaN` | unevaluated; it is 1 |
+| `limit(sin(x + floor(x)), x, +oo)` | `NaN` | unevaluated |
+
+`limit(sin(floor(x)), x, +oo)` is still `NaN`. [#3206](https://github.com/asc-community/AngouriMath/issues/3206)
+
+### The sign of a complex number is not taken for a step in a limit
+
+**Silent.** The sign of a real number is constant near the point where it tends to 1 or -1. That of a complex number is `z/abs(z)`.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limit(sgn(1 + i/x)^x, x, +oo)` | `1` | unevaluated; it is `e^i` |
+| `limit((sgn(1 + i/x) - 1) * x, x, +oo)` | `0` | unevaluated; it is `i` |
+| `limit((sgn(x + a) - 1) * x, x, +oo)` | `0` | unevaluated; it is 0 for a real a |
+
+[#3204](https://github.com/asc-community/AngouriMath/issues/3204)
+
+### Two sides of a limit are not equal because neither could be read
+
+**Silent.** The sides were compared by their values at nine values of the symbols, passing over one where a side has no value. For
+`sqrt((-oo) a)` and `sqrt((+oo) a)` that is each of the nine.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limit(sqrt(a/x - 1), x, 0)` | `sqrt((-oo) * a)` | unevaluated |
+| `limit(sqrt(a x - a/x), x, 0)` | `sqrt(+oo * a)` | unevaluated |
+| `limit(abs(x) * integral(cos(t)^cos(t), t, 0, 1)/x, x, 0)` | an exception | unevaluated |
+
+[#3210](https://github.com/asc-community/AngouriMath/issues/3210)
+
+### `limitright(x^(x^a), x, 0)` is 1 where x^a tends to 0
+
+**Silent.** The exponent tends to 0 under a condition, and 0 to it was read as having no value.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limitright(x^(x^a), x, 0)` | `NaN` | `1 provided Re(a) > 0` |
+| `limitright(e^(x^a*ln(x)), x, 0)` | `NaN` | `1 provided Re(a) > 0` |
+| `limitright((1 + x^a)^(1/x^b), x, 0)` | `1` | `1 provided Re(a) > 0 and -Re(b) > 0` |
+
+[#3203](https://github.com/asc-community/AngouriMath/issues/3203)
+
+### `limit(e^(x^a/sin(x)), x, 0)` is not `NaN`
+
+**Silent.** The exponent was read from the right as 0/0, and the two sides were taken to differ.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limit(e^(x^a/sin(x)), x, 0)` | `NaN` | unevaluated; simplified `1 provided Re(a) - 1 > 0` |
+| `limit(2^(x^a/sin(x)), x, 0)` | `NaN` | the same |
+| `limit(e^(x^a/arctan(x)), x, 0)` | `NaN` | the same |
+
+[#3211](https://github.com/asc-community/AngouriMath/issues/3211)
+
+### The limit of an integral whose bounds meet is not the integral over a point
+
+**Silent.** The limits of the bounds were put in. Where they are the same number, the integral tends to 0 if the integrand is bounded
+there, and otherwise is left as a limit.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limitright(integral(t^t/t, t, x, 2 x), x, 0)` | `integral(t^t/t, t, 0, 0)` | unevaluated; it is `ln(2)` |
+| `limitright(integral(t^t, t, 0, x)/x, x, 0)` | `+oo * integral(t^t, t, 0, 0)` | unevaluated; it is 1 |
+| `limit(integral(cos(t)^cos(t), t, 0, x), x, 0)` | `integral(cos(t)^cos(t), t, 0, 0)` | `0` |
+
+[#3202](https://github.com/asc-community/AngouriMath/issues/3202)
+
+### 0 times a logarithm of 0 has no value however the 0 is written
+
+**Silent.** The infinity of `ln(0)` was taken for a finite number past the range of the decimals, which 0 times is 0, where
+`e` was in the antilogarithm as well as being the logarithm's base. `0 * e^e^27`, of such a finite number, is still 0.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `0 * ln(e^ln(0))` | 0 | `NaN` |
+| `0 * ln(1/ln(0))` | 0 | `NaN` |
+| `0 * ln(0^ln(5))` | 0 | `NaN` |
+| `x * ln(e^ln(x))` at `x = 0` | 0 | `NaN` |
+
+[#3213](https://github.com/asc-community/AngouriMath/issues/3213)
+
+### A number whose power of ten is past an `int` no longer throws
+
+An `OverflowException` came out of a power of a power where the number was past about `10^(2 * 10^9)` on the way, and out of
+the integral of a real or an imaginary part with a bound past about `4.6 * 10^18`.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `((e^e^27)^(3/2))^(1/3)` | `OverflowException` | `+oo`, as `(e^e^27)^(1/3)` is |
+| `((e^e^27)^(-3/2))^(1/3)` | `OverflowException` | 0 |
+| `(ln(e^e^27) + 1)^(-3/2)` | `OverflowException` | 2.5767…e-18 |
+| `integral(im(sqrt(x)), x, -10^20, 10^20)` | `OverflowException` | `2/3 * 10^30` |
+
+[#3214](https://github.com/asc-community/AngouriMath/issues/3214)
+
+### A power of `e` past `10^1000` no longer hangs the function it is in
+
+The incomplete gamma function of an argument past about `10^5000`, and a function of a special function of one past the range
+of the decimals, worked out `e` to that number in full and did not end. They have the values that smaller arguments give.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `gamma(1/2, e^(10^5))` | no end | 0 |
+| `gamma(1/3, -e^(10^5))` | no end | `+oo` |
+| `tanh(erfc(e^(6*10^9)))` | no end | 0 |
+| `tanh(Ei(e^(6*10^9)))` | no end | 1 |
+| `tanh(gamma(1/2, e^(6*10^9)))` | `OverflowException` | 0 |
+
+[#3214](https://github.com/asc-community/AngouriMath/issues/3214)
+
+### `erf` of an argument past about `10^50` is 1, not 0
+
+**Silent.** The value was dropped as a rounding error against the size of the argument.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `erf(10^200)` | 0 | 1 |
+| `erf(-10^200)` | 0 | -1 |
+| `erf(e^(10^6))` | 0 | 1 |
+| `erfi(i * 10^70)` | 0 | `i` |
+
+[#3216](https://github.com/asc-community/AngouriMath/issues/3216)
+
+### A small power with an irrational exponent is not 0
+
+**Silent.** A power of a positive number with an irrational exponent, below about 10^(-50), was evaluated to 0, and what was
+built on it was wrong or had no value. A remainder `a mod b` with such an `a`, the logarithm of a number that near 1 to a
+large base, and a small number read by `MathS.FromBaseN` were 0 too. What a cancellation leaves is still 0: `sin(pi)`,
+`sqrt(2)^2 - 2`, `2^(ln(3)/ln(2)) - 3`.
+
+| Evaluated | Was (2.11.2) | Now |
+|---|---|---|
+| `(1/2)^(60*pi)` | 0 | 1.8079…E-57 |
+| `1/(1/2)^(100*pi)` | `NaN` | 3.7270…E+94 |
+| `ln((1/2)^(e^8))` | `-oo` | -2066.24… |
+| `(1/2)^(100*pi) * 2^(100*pi)` | 0 | 1 |
+| `sgn((1/2)^(60*pi))` | 0 | 1 |
+| `(1/2)^(60*pi) > 0` | `0 > 0` | `True` |
+| `(10^(-60)*pi) mod 1` | 0 | 3.1415…E-60 |
+| `e^(-150) + i*e^(-10^7)` | 0 | 7.1750…E-66 |
+| `sin(10^(-60)*pi + 10^1200*i)` | `+ooi` | `+oo + +ooi` |
+| `Number.Log(10^200, 1 + 10^(-49)*pi)` | 0 | 6.8218…E-52 |
+| `x - (1/2)^(60*pi) = 0`, solved | `{ x : x - (1/2) ^ (60 * pi) = 0 }` | `{ (1/2) ^ (60 * pi) }` |
+
+[#3196](https://github.com/asc-community/AngouriMath/issues/3196)
+
+### `limitright(sin(x^a)/x^a, x, 0)` is 1 where `x^a` tends to 0
+
+**Silent.** What a limit reads off a part that tends to 0 only where `Re(a) > 0` holds only there, and it said so of no such
+part. The condition is written where the limit depends on it.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limitright(sin(x^a)/x^a, x, 0)` | 1 | `1 provided Re(a) > 0` |
+| `limitright(ln(1+x^a)/x^a, x, 0)` | 1 | `1 provided Re(a) > 0` |
+| `limitright(e^(sin(x^a)/x^a), x, 0)` | `e` | `e provided Re(a) > 0` |
+| `limit(sin(abs(x)^a)/abs(x)^a, x, 0)` | 1 | `1 provided Re(a) > 0` |
+| `limitright(sin(x^a)/x, x, 0)` | `+oo ^ (1 - a)` | `+oo ^ (1 - a) provided Re(a) > 0` |
+
+[#3219](https://github.com/asc-community/AngouriMath/issues/3219)
+
+### An inequality or a quantifier over `limit(x t, t, +oo)` has the 0
+
+**Silent.** The limit is `x * (+oo)`, and 0 at 0. An inequality with such a limit or integral in it was solved without the 0 and
+is left unsolved, as is one that such a limit is in an interval. A quantifier over one is decided by its members.
+
+| Input | Was (2.11.2) | Now |
+|---|---|---|
+| `limit(x t, t, +oo) < 5`, solved | `(-oo; 0)` | `{ x : limit(x * t, t, +oo) < 5 }` |
+| `limit(x^2 t, t, +oo) < 5`, solved | `{ }` | `{ x : limit(x ^ 2 * t, t, +oo) < 5 }` |
+| `limit(x t, t, +oo) in [0; +oo)`, solved | `(0; +oo)` | `{ x : limit(x * t, t, +oo) in [0; +oo) }` |
+| `exists x in [0; 1] : limit(x t, t, +oo) < 5` | `False` | `True` |
+| `forall x in RR : limit(x^2 t, t, +oo) > 5` | `True` | `False` |
+
+[#3220](https://github.com/asc-community/AngouriMath/issues/3220)
+
+### `sqrt(8) mod sqrt(2)` is 0
+
+**Silent.** The remainder of a multiple of an irrational divisor was the divisor where the decimal of the multiple is one unit
+in its last digit too small. A remainder that differs from the divisor in the last digits only is now 0. One that differs in
+more is not: `pi*(2 - 10^(-60)) mod pi` is as it was. A quotient of more than about 40 digits left no remainder, where its
+digits do give one. `floor`, `ceil` and `round` were one off beside a whole number above `10^50`, and `round` beside a half
+above `10^8`. These four, of numbers alone, are compiled as their value. Two rational numbers, and a dividend smaller than
+the divisor, are as they were: `(1 - 10^(-60)) mod 1`.
+
+| Evaluated | Was (2.11.2) | Now |
+|---|---|---|
+| `sqrt(8) mod sqrt(2)` | 1.4142… | 0 |
+| `ln(125) mod ln(5)` | 1.6094… | 0 |
+| `(-sqrt(8)) mod (-sqrt(2))` | -1.4142… | 0 |
+| `1 mod (10^(-60)*pi)` | `NaN` | 2.1617…E-60 |
+| `floor(10^60*sqrt(8)/sqrt(2))` | `2*10^60 - 1` | `2*10^60` |
+| `round(sqrt(2)*(10^10 + 1/2)/sqrt(2))` | 10000000001 | 10000000000 |
+| `sqrt(18) mod sqrt(2)`, compiled over `double` | 1.4142… | 0 |
+| `floor(sqrt(18)/sqrt(2))`, compiled over `double` | 2 | 3 |
+
+[#3215](https://github.com/asc-community/AngouriMath/issues/3215)
+
 ## 2.11.2 — since 2.11.1
 
 ### A limit sees the jumps of `mod`, `iverson` and `primepi`

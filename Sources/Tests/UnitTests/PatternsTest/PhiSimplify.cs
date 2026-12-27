@@ -28,8 +28,9 @@ namespace AngouriMath.Tests.PatternsTest
     public sealed class PhiSimplify
     {
         [Theory]
-        [InlineData("phi(2 ^ x) / 2 ^ x", "1/2")]
-        [InlineData("phi(5 ^ x) / 5 ^ x", "4/5")]
+        // For a whole exponent from 1 on, and for no other: https://github.com/asc-community/AngouriMath/issues/3179
+        [InlineData("forall x in ZZ+: phi(2 ^ x) / 2 ^ x = 1/2", "true")]
+        [InlineData("forall x in ZZ+: phi(5 ^ x) / 5 ^ x = 4/5", "true")]
         public void TestSimplify(string unsimplified, string simplified)
         {
             Assert.Equal(simplified.Simplify(), unsimplified.Simplify());

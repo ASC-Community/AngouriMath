@@ -77,6 +77,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.Codomain.Value != Core.Domain.Real)
                 return new FiniteSet(Root(SolutionParameters.Mint(expr + a, "n", MathS.Sets.Z)));
 
+            // The two real branches are the real roots of w e^w = a for a real w, so where the rate or the
+            // shift is off the real line, as ln(-1) is, they are not the real roots of the equation:
+            // (-1)^x + x = 0 has the root 1.
+            if (gamma.Evaled is Complex and not Real || s.Evaled is Complex and not Real)
+                return null;
+
             var aboveTheBranchPoint = (a + 1 / MathS.e).InnerSimplified;
             if (aboveTheBranchPoint.Evaled is Real { EDecimal: var distance } && a.Evaled is Real { EDecimal: var at })
             {

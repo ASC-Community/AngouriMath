@@ -100,6 +100,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // https://github.com/asc-community/AngouriMath/issues/2956
             if (outermost && !compensateSolving && InfiniteTerms.HasOneOnlyRoundingMade(expr))
                 return new ConditionalSet(x, expr.Equalizes(0));
+            // Subtracting a side takes oo from oo, and dividing by oo or taking the root of that degree is no inverse:
+            // x * (+oo) = +oo was { } and x^(+oo) = 0 was { 0 }.
+            // https://github.com/asc-community/AngouriMath/issues/3199
+            if (outermost && !compensateSolving
+                && (expr is Minusf(var left, var right) ? InfiniteTerms.SolveBesideAnInfinity(left, right, x) : InfiniteTerms.SolveBesideAnInfinity(expr, 0, x)) is { } besideAnInfinity)
+                return besideAnInfinity;
             if (SolveInverting(expr, x, compensateSolving) is { } solved)
                 return solved;
             // One left unsolved for a term rounded away is stated as asked: simplifying it would round the same
@@ -774,7 +780,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             // which reaches the same equations by a substitution that goes through a decimal.
             // https://github.com/asc-community/AngouriMath/issues/1007
             if (ExponentialSolver.SolveTwoPowersOfNumericBases(expr, x) is { } expTwo
-                && expTwo is FiniteSet elsExpTwo && elsExpTwo.Any())
+                && expTwo is FiniteSet elsExpTwo && (elsExpTwo.Any() || MathS.Settings.Codomain.Value == Core.Domain.Real))
                 return (Set)elsExpTwo.Select(ent => TryDowncast(expr, x, ent)).ToSet().InnerSimplified;
             // // //
 
@@ -890,11 +896,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1 && TrigonometricSolver.IsPeriodicInRealLinearArguments(expr, x))
                 return Unsolved(expr, x);
             if (MathS.Settings.AllowNewton && expr.Vars.Count == 1)
-                return NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is { } roots
-                       && WithRootsAtRadicandZeros(expr, x, roots.Select(ent => TryDowncast(expr, x, ent)).ToList()).ToSet() is FiniteSet { IsSetEmpty: false } found
-                       && (!solvedByCases || AreRealRootsEach(found, expr, x))
-                       && !(DistinctRootsAtMost(expr, x) is { } most && found.Count != most)
-                    ? found : Unsolved(expr, x);
+            {
+                if (NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is not { } roots
+                    || WithRootsAtRadicandZeros(expr, x, roots.Select(ent => TryDowncast(expr, x, ent)).ToList()).ToSet() is not FiniteSet { IsSetEmpty: false } found
+                    || solvedByCases && !AreRealRootsEach(found, expr, x))
+                    return Unsolved(expr, x);
+                if (DistinctRootsAtMost(expr, x) is { } most)
+                    return found.Count == most ? found : Unsolved(expr, x);
+                // Nor has one that found some, none of which is left once those off the real line, or where a condition
+                // fails, are dropped: sin(x) = ln(x - 20) was answered { } over the reals, where 21.54... is a root.
+                // https://github.com/asc-community/AngouriMath/issues/3226
+                NumericalSolving.SearchedRoots.Note();
+                return found;
+            }
 
             return Unsolved(expr, x);
         }
