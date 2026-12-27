@@ -267,10 +267,6 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("x = 1", "{ x }", "the answer has x in it")]
     [InlineData("x^2 = -1", "{ i, -i }", "i is not a real number, and the claim is about real ones")]
     [InlineData("x^2 = -2", "{ sqrt(-2), -sqrt(-2) }", "sqrt(-2) is not a real number, and the claim is about real ones")]
-    [InlineData("sin(x) = a", "{ 0 }", "sin(x) is not made of letters, fractions and one square root")]
-    [InlineData("x^2 = pi * a", "{ sqrt(pi * a), -sqrt(pi * a) }", "pi is not a fraction")]
-    // 0^0 has no value, so 0 is no solution of this one.
-    [InlineData("x^0 = a", "{ }", "0^0 has no value")]
     [InlineData("x = 1.4142135623730950488 * a", "{ 1.4142135623730950488 * a }", "1.4142135623730950488 is a rounded number")]
     [InlineData("domain(x, ZZ) = 2 * a", "{ 2 * a }", "a part of the kind Variable has the codomain Integer, which may change its value")]
     // domain(e, D) has no value where that of e is not in D. This is found wherever it is: around a number, a rounded one, a sum, a condition, "provided", the equation or the answer.
@@ -288,13 +284,8 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("x^5 - x - 1 = 0", "{ domain(1.1673039782614186842560458998548, ZZ) }", "a part of the kind Real has the codomain Integer, which may change its value")]
     [InlineData("x = 1", "{ 1.234567E-24000 }", "1.234567E-24000 is too large or too small")]
     [InlineData("x^40 = 2", "{ 1.234567E-2000 }", "the degree is too high for numbers of this length")]
-    // The engine writes this. The imaginary part is real by itself, so its codomain changes nothing.
-    [InlineData("x = a", "{ a provided Im(sqrt(a)) = 0 }", "Im(sqrt(a)) is not made of letters, fractions and one square root")]
-    // For a = -1 a side is not real, and then the comparison has no value.
-    [InlineData("x = 5", "{ 5 provided sqrt(a) >= sqrt(a) }", "the condition sqrt(a) >= sqrt(a) does not compare two polynomials")]
+    // No side is real, so the comparison has no value.
     [InlineData("x = 5", "{ 5 provided sqrt(-2) > sqrt(-2) - 1 }", "the condition sqrt(-2) > sqrt(-2) - 1 does not compare two polynomials")]
-    [InlineData("x = 5", "{ 5 provided not sqrt(a) < sqrt(a) }", "the condition not sqrt(a) < sqrt(a) does not compare two polynomials")]
-    [InlineData("x^2 = a", "{ sqrt(a) provided a >= 0, -sqrt(a) provided a >= 0, 7 provided sqrt(a) < sqrt(a) + 1 and a < 0 }", "the condition sqrt(a) < sqrt(a) + 1 and a < 0 does not compare two polynomials")]
     // The root of a number below 0 has no term, and the engine's number is not close to a solution.
     [InlineData("x^3 = -2", "{ (-2)^(1/3) + 10^(-9) }", "")]
     [InlineData("x^3 = -2", "{ (-2)^(1/3), (-3)^(1/3) }", "the kernel finds no real number for (-2) ^ (1/3), and by numbers (-3) ^ (1/3) is not close to a root")]
@@ -307,25 +298,17 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("x^3 = 2", "{ 2^(1/3), 1.2599210498948731647672106072782283505702514647015 }", "2 ^ (1/3) and 1.25992104989 are too close to each other")]
     // Multiplied out, a^99 has 71523144 terms.
     [InlineData("x = a^99", "{ a^99 provided a = b + c + d + f + g + h }", "it is too long")]
-    [InlineData("x = 1", "{ 1 provided b = (a + c + d + f + g + h + j)^20 }", "it is too long")]
     // Wrong where a is the sum and a^99 is 1. With 0 for what was not multiplied out that case would not be there any more.
     [InlineData("x = 1", "{ 1 provided not a = b + c + d + f + g + h, 1 provided not a^99 = 1 }", "it is too long")]
     // It is 0 for all a that are not above 0.
     [InlineData("x = -1/(2 * a)", "{ -1/(a + sqrt(a^2)) }", "it has a division by a number that can be 0")]
     [InlineData("x = -1/(2 * a)", "{ -1/(a - a) }", "it has a division by 0")]
-    [InlineData("x = a", "{ 1 provided a = 1, 2 provided a = 2, 3 provided a = 3, 4 provided a = 4, 5 provided a = 5, 6 provided a = 6, 7 provided a = 7, 8 provided a = 8 }", "with its conditions there are more than 8 cases")]
     [InlineData("x^3 = -2", "{ (-2)^(1/3), (-2)^(1/3) * i }", "the kernel finds no real number for (-2) ^ (1/3)")]
     // 1 + i is a solution, and there is a real one next to it, at 1. But it is not real itself.
     [InlineData("(x^3 + 2) * (x - 1) * (x^2 - 2 * x + 2) = 0", "{ (-2)^(1/3), 1 + i }", "the kernel finds no real number for (-2) ^ (1/3)")]
     [InlineData("(x^3 + 2) * (x - 1) = 0", "{ (-2)^(1/3) }", "the kernel finds no real number for (-2) ^ (1/3), and by numbers these are not the 2 different real roots")]
     [InlineData("x^2 + a^2 = 0", "{ i * a, -i * a }", "i * a is not a real number, and the claim is about real ones")]
-    [InlineData("x = a", "{ sqrt(1 + sqrt(a)) }", "it has a square root in a square root")]
-    [InlineData("(x^2 + x + 1) * (x - a) = 0", "{ a, (-1 - sqrt(-3))/2, (-1 + sqrt(-3))/2 }", "(-1 - sqrt(-3)) / 2 is not a real number, and the claim is about real ones")]
     [InlineData("(x^2 - 2)^40 = 0", "{ sqrt(2), -sqrt(2) }", "the degree is too high for numbers of this length")]
-    // Without a, these are in SolutionsTest.
-    [InlineData("1/x = 2 * a", "{ 1/(2 * a) }", "1 / x - 2 * a has x below a line")]
-    [InlineData("x/x = a * x", "{ 1/a }", "x / x - a * x has x below a line")]
-    [InlineData("x^3 = a", "{ a^(1/3) }", "a ^ (1/3) is not made of letters, fractions and one square root")]
     [InlineData("x^101 = 0", "{ 0 }", "a power is above 100")]
     public void NotChecked(string equation, string answer, string reason)
     {
@@ -357,8 +340,8 @@ public class RootsTest(ITestOutputHelper output)
         Assert.EndsWith(". Here x stands for y, a stands for x", result.Claim);
         Assert.Equal("not (a > 0) or not (a != 0) or not (a + 1 > 0) or not (a + 2 > 0): it is not shown which roots there are", Assert.Single(result.LeftOut));
         // There is no claim, so the names are the user's.
-        var none = AnswerCheck.AreAllRealRoots("y = x", "y", "{ sin(x) }");
-        Assert.Equal(("", "sin(x) is not made of letters, fractions and one square root"), (none.Claim, none.Reason));
+        var none = AnswerCheck.AreAllRealRoots("y = x", "y", "{ floor(x) }");
+        Assert.Equal(("", "floor(x) is not made of letters, fractions and one square root"), (none.Claim, none.Reason));
         // Not only ". Here x stands for y".
         var unknown = AnswerCheck.AreAllRealRoots("y^2 + a^4 + b^4 + 3 - 4 * a * b = 0", "y", "{ 1 provided a > b and a^4 + b^4 + 3 - 4 * a * b = 0, 0 provided a^4 + b^4 + 3 - 4 * a * b = 0 }");
         Assert.Equal(CheckStatus.NotChecked, unknown.Status);
@@ -378,7 +361,7 @@ public class RootsTest(ITestOutputHelper output)
         static Entity Twice(Entity e) { for (var k = 0; k < 60; k++) e += e; return e; }
         Assert.Equal((CheckStatus.Proved, $"the real roots of {1L << 60}*x = 0 are exactly: 0"), (AnswerCheck.AreAllRealRoots(new Equalsf(Twice("x"), 0), "x", "{ 0 }").Status, AnswerCheck.AreAllRealRoots(new Equalsf(Twice("x"), 0), "x", "{ 0 }").Claim));
         Assert.Equal("an expression of the kind Sumf with more than 100 parts is not an equation", AnswerCheck.AreAllRealRoots(Twice("x"), "x", "{ 0 }").Reason);
-        Assert.Equal("an expression of the kind Minusf with more than 100 parts has x below a line", AnswerCheck.AreAllRealRoots(new Equalsf(Twice("1/x"), "a"), "x", "{ 0 }").Reason);
+        Assert.Equal("it has more than 2000 parts", AnswerCheck.AreAllRealRoots(new Equalsf(Twice("1/x"), "a"), "x", "{ 0 }").Reason);
         Assert.Equal("it has more than 2000 parts", AnswerCheck.AreAllRealRoots(new Equalsf(Twice("1/x"), 0), "x", "{ 0 }").Reason);
         Assert.Equal(CheckStatus.ProvedInPart, AnswerCheck.AreEqual(new Providedf("x", new Greaterf(Twice("x_1"), 0)), "x").Status);
     }

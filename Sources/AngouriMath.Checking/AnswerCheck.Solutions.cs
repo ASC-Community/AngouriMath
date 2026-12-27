@@ -41,13 +41,13 @@ public static partial class AnswerCheck
     /// - A number is not a solution if l and r have different values there. Or if a side has no value, and <see cref="RealValues"/> says that the engine has no real number for that side either, and the other side has a real value.
     /// - Where only the engine can have a real value for a side, nothing is shown. That is named by <see cref="WhereOnlyTheEngineHasValues"/>.
     /// </remarks>
-    private sealed class Solutions(Entity left, Entity right, Variable x, Translation translation)
+    /// <param name="left">The left side.</param><param name="right">The right side.</param><param name="x">The unknown.</param><param name="translation">The letters.</param>
+    /// <param name="work">All numbers together may take some seconds. The work is counted and no clock is read, so the result is the same on each computer. After it, no sign and no value for an interval is shown any more.</param>
+    private sealed class Solutions(Entity left, Entity right, Variable x, Translation translation, Work work)
     {
         private sealed record Given(string Text, Interval Near, Is Is, string Why, bool IsRounded, string? OnlyTheEngine = null, bool HasFewDigits = false, Interval? ByItsDigits = null);
 
         private Term l = 0, r = 0;
-        // All numbers together may take some seconds. The work is counted and no clock is read, so the result is the same on each computer. After it, no sign and no value for an interval is shown any more.
-        private readonly Work work = new(4_000_000);
 
         private string NotShown(string why) => work.TooMuch ? $"{why}, and {UsedUp}" : why;
 

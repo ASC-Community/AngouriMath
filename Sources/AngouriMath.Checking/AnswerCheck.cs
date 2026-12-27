@@ -71,7 +71,7 @@ public static partial class AnswerCheck
         if (F is Sumf(var before, Variable c) && c.Name != x.Name && !Translation.NamesIn(before, f).Contains(c.Name)) F = before;
         return InCases(x.Name, (F, "F"), (f, "f"), isAntiderivative: true,
             (numbers, F, f) => $"for {numbers} for which F = {F}, its derivative F' by the rules and f = {f} have a value: F' = f",
-            (F, f, letters, conditions) => ForEveryX.IsAntiderivative(F, f, null, letters, conditions));
+            (F, f, letters, way) => ForEveryX.IsAntiderivative(F, f, null, letters, way.Terms));
     }
 
     /// <summary>Checks that left = right.</summary>
@@ -85,7 +85,7 @@ public static partial class AnswerCheck
         var x = names.OrderBy(name => name != "x").ThenBy(name => name, StringComparer.Ordinal).FirstOrDefault() ?? "x";
         return InCases(x, (left, "the left side"), (right, "the right side"), isAntiderivative: false,
             (numbers, s, t) => names.Count > 0 ? $"for {numbers} for which both sides have a value: {s} = {t}" : $"{s} = {t}",
-            (s, t, letters, conditions) => ForEveryX.AreEqual(s, t, letters, conditions));
+            (s, t, letters, way) => ForEveryX.AreEqual(s, t, letters, way.Terms));
     }
 
     // The engine integrates over e too, and can solve for pi. In what it gives, that name is the variable, and here it is a number.

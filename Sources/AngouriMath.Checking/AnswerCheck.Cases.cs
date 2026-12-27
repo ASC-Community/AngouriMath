@@ -45,11 +45,19 @@ public static partial class AnswerCheck
     ///
     /// The conditions of an antiderivative are not used if x is in them. A claim about F' at each x of a case would say nothing about F at the x where the next case begins, and F can jump there.
     /// </remarks>
-    private static Checked InCases(string x, (Entity Entity, string Name) left, (Entity Entity, string Name) right, bool isAntiderivative, Func<string, Term, Term, string> claimOf, Func<Term, Term, string, TermCondition[], Finding> ask)
+    private static Checked InCases(string x, (Entity Entity, string Name) left, (Entity Entity, string Name) right, bool isAntiderivative, Func<string, Term, Term, string> claimOf, Func<Term, Term, string, Given.Way, Finding> ask)
     {
-        var (proved, open, leftOut, work) = (new List<string>(), new List<(string Where, Checked Result)>(), new List<string>(), new Work(MostWork));
-        // Each part has its own, as one that has refused something refuses all that follows. The letters are the same in all of them.
         Translation New() => new(x, left.Entity, right.Entity);
+        return InLetters(InCases(New, x, left, right, isAntiderivative, claimOf, ask, new Work(MostWork)), New());
+    }
+
+    /// <summary>The same with letters that are given, and without their meaning.</summary>
+    /// <param name="New">Each part has its own translation, as one that has refused something refuses all that follows. The letters are the same in all of them.</param><param name="x">The name of the x of the kernel. Null if the claim is about the other letters only.</param>
+    /// <param name="left">One side.</param><param name="right">The other side.</param><param name="isAntiderivative">Whether the left side is F, and the right one f.</param>
+    /// <param name="claimOf">The text of the claim for some numbers.</param><param name="ask">The question to the kernel.</param><param name="work">What is counted.</param>
+    private static Checked InCases(Func<Translation> New, string? x, (Entity Entity, string Name) left, (Entity Entity, string Name) right, bool isAntiderivative, Func<string, Term, Term, string> claimOf, Func<Term, Term, string, Given.Way, Finding> ask, Work work)
+    {
+        var (proved, open, leftOut) = (new List<string>(), new List<(string Where, Checked Result)>(), new List<string>());
         foreach (var (s, given1, dropped1, why1) in CasesOf(left.Entity, []))
             foreach (var (t, given2, dropped2, why2) in CasesOf(right.Entity, []))
             {
@@ -79,10 +87,10 @@ public static partial class AnswerCheck
                     var missing = new Lazy<List<string>>(() => LeftOut.Of(translation, x, (s, termOfS, left.Name), (t, termOfT, right.Name), isAntiderivative, given, ways, nowhere, work));
                     foreach (var way in ways)
                     {
-                        var (free, l, r, with) = (way.Free(translation.Letters.Prepend('x')), way.Put(termOfS), way.Put(termOfT), way.Text == "" ? "" : $"with {way.Text}");
-                        var result = WithoutMeaning(ask(l, r, string.Concat(free.Where(letter => letter != 'x')), way.Terms), claimOf(free.Count == 0 ? way.Text : $"every real {string.Join(", ", free)} {with}".TrimEnd(), l, r), translation,
+                        var (free, l, r, with) = (way.Free(x is null ? translation.Letters : translation.Letters.Prepend('x')), way.Put(termOfS), way.Put(termOfT), way.Text == "" ? "" : $"with {way.Text}");
+                        var result = WithoutMeaning(ask(l, r, string.Concat(free.Where(letter => letter != 'x')), way), claimOf(free.Count == 0 ? way.Text : $"every real {string.Join(", ", free)} {with}".TrimEnd(), l, r), translation,
                             [.. dropped1, .. dropped2], () => [.. missing.Value]);
-                        if (result.Status == CheckStatus.Refuted) return InLetters(result with { Reason = WithTheRightX(result.Reason, way) }, translation);
+                        if (result.Status == CheckStatus.Refuted) return result with { Reason = WithTheRightX(result.Reason, x is null ? way with { Values = [('x', l, $"{l}")] } : way) };
                         if (result.Status < CheckStatus.ProvedInPart) { open.Add((with == "" ? "" : $"{with}: ", result)); continue; }
                         proved.Add(result.Claim);
                         leftOut.AddRange(result.LeftOut.Select(part => where + part));
@@ -93,8 +101,7 @@ public static partial class AnswerCheck
         if (work.TooMuch) leftOut.Add("not all places without a value were looked at");
         var first = proved.Count > 0 ? null : open.MinBy(part => part.Result.Status).Result;
         leftOut.AddRange(open.Where(part => part.Result != first).Select(part => $"{part.Where}{(part.Result.Status == CheckStatus.CheckedByNumbers ? "compared by numbers only" : "nothing is shown")}, as {part.Result.Reason}"));
-        var all = first is null ? new(leftOut.Count == 0 ? CheckStatus.Proved : CheckStatus.ProvedInPart, string.Join("; and ", proved), [.. leftOut.Distinct()], "") : first with { LeftOut = [.. leftOut.Concat(first.LeftOut).Distinct()] };
-        return InLetters(all, New());
+        return first is null ? new(leftOut.Count == 0 ? CheckStatus.Proved : CheckStatus.ProvedInPart, string.Join("; and ", proved), [.. leftOut.Distinct()], "") : first with { LeftOut = [.. leftOut.Concat(first.LeftOut).Distinct()] };
 
         IEnumerable<Case> CasesOf(Entity e, List<Condition> given)
         {

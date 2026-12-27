@@ -17,9 +17,9 @@ namespace AngouriMath.Checking;
 
 public static partial class AnswerCheck
 {
-    /// <summary>Checks that an answer lists all real solutions x of an equation, and nothing else. Other variables are real numbers too, and with those both sides have to be polynomials.</summary>
+    /// <summary>Checks that an answer lists all real solutions x of an equation, and nothing else. Other variables are real numbers too.</summary>
     /// <remarks>
-    /// This is about an equation between two polynomials. For all others, such as ln(x) = 1, see <see cref="Solutions"/>.
+    /// This is about an equation between two polynomials. For all others, see <see cref="Solutions"/>, such as for ln(x) = 1, and <see cref="SolutionsWithLetters"/>, such as for ln(x) = a.
     /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, take any real numbers for the other variables. Then the numbers in the answer are the real solutions of the equation.
     /// "a provided c" is in the answer where c holds. A rounded number is not said to be a solution. It stands for one: there is exactly one between the two fractions of the claim,
     /// which are 10^(-10) times the number away from it, or less, and rounded to the outside. This does not depend on how many digits the number has. If it has too few for that, and this is all that is against
@@ -46,11 +46,18 @@ public static partial class AnswerCheck
         var polynomial = new RootTranslation(translation);
         var all = elements.ToList();
         if (polynomial.Polynomial(left - right) is not var (p, q))
-            return isComplex || translation.Letters != "" ? NotChecked(polynomial.WhyNot!) : InLetters(new Solutions(left, right, x, translation).Check(all), translation);
-        if (translation.Letters != "" || all.Any(e => e is Providedf)) return InLetters(new RootsWithLetters(p, q, translation, isComplex).Check(all), translation);
+            return isComplex ? NotChecked(polynomial.WhyNot!) : InLetters(translation.Letters == "" ? new Solutions(left, right, x, translation, new(4_000_000)).Check(all) : WithLetters(), translation);
+        if (translation.Letters != "" || all.Any(e => e is Providedf))
+        {
+            var roots = new RootsWithLetters(p, q, translation, isComplex).Check(all);
+            // Such as c^(1/3) for x^3 = c, which is no root that the kernel knows for polynomials.
+            return InLetters(roots is { Status: CheckStatus.NotChecked, Claim: "" } && !isComplex && translation.Letters != "" && WithLetters() is { Status: not CheckStatus.NotChecked } other ? other : roots, translation);
+        }
         var withoutLetters = p.At(_ => new(0, 1));
         if (!withoutLetters.IsZero && (long)withoutLetters.Degree * withoutLetters.Degree * withoutLetters.Coefficients.Max(Translation.LengthOf) > 100_000) return NotChecked("the degree is too high for numbers of this length");
         return InLetters(isComplex ? ComplexRootsWithoutLetters(withoutLetters, all, translation) : RealRootsWithoutLetters(withoutLetters, all, translation), translation);
+
+        Checked WithLetters() => new SolutionsWithLetters(left, right, x, () => new(x.Name, equation, answer)).Check(all);
     }
 
     private static Checked RealRootsWithoutLetters(Polynomial p, List<Entity> answer, Translation translation)

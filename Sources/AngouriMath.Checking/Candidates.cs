@@ -193,14 +193,18 @@ public static partial class AnswerCheck
     /// All powers of e in T are whole powers of one, and that is t: e^(2 x) + e^x has t = e^x. This is so for 4^x + 2^x too, as 4^x is e^(2 x ln 2).
     /// P can be 0 for more numbers: for those where d is 0, and those that solve the equation with another sign of a root. Such as x = 0 for sqrt(x + 1) = x - 1.
     /// |u| is sqrt(u^2) in the kernel, so this is about |x - 2| = 3 too.
+    /// With other letters than x each term without x is a letter of the polynomials, if it is not a sum, product or quotient. So a and ln(2) are letters in a x - ln(2). What holds for all numbers in their place holds for the one that the term has.
     /// </remarks>
-    private sealed class InOneFunction
+    /// <param name="withLetters">Whether there are other letters than x.</param><param name="rootsAreFunctions">Whether t can be a square root too. Then no root goes away.</param>
+    private sealed class InOneFunction(bool withLetters = false, bool rootsAreFunctions = false)
     {
         private const int MostRoots = 8, MostUnit = 100;
         // In microseconds. After too much of it nothing is concluded.
         private readonly Work work = new(1_000_000);
         private readonly Dictionary<Term, (PolynomialInNames N, PolynomialInNames D)?> known = new(ReferenceEqualityComparer.Instance);
         private readonly List<(char Letter, PolynomialInNames N, PolynomialInNames D)> roots = [];
+        private readonly Dictionary<char, Term> others = [];
+        private readonly Stack<char> free = new("ABCDFGHJKLMNOPQRSTUVWYZabcdfghjklmnopqrstuvwyz".Reverse());
         private Term? t;
         // If t is a power of e, it is e^(w/unit), and e^(q w) is t^(q unit).
         private Term? w;
@@ -210,7 +214,18 @@ public static partial class AnswerCheck
         public bool IsTooMuch { get; private set; }
 
         /// <summary>P and t, or null if there are none. If P is 0, nothing is known about t.</summary>
-        public (Polynomial P, Term T)? Equation(Term T, Term c)
+        public (Polynomial P, Term T)? Equation(Term T, Term c) => WithNames(T, c) is var (p, t) ? (p.At(_ => new(0, 1)), t) : null;
+
+        /// <summary>The coefficients of P as terms, that of t^0 first, and t. The last one can be 0 for some numbers.</summary>
+        public (List<Term> Coefficients, Term T)? WithLetters(Term T, Term c)
+        {
+            if (WithNames(T, c) is not var (p, t)) return null;
+            var degree = p.Terms.Keys.Select(letters => letters.Count(letter => letter == PolynomialInNames.X)).DefaultIfEmpty().Max();
+            return ([.. Enumerable.Range(0, degree + 1).Select(power => LeftOut.With(Given.TermOf(Given.Coefficient(p, PolynomialInNames.X, power)), letter => others[letter], []))], t);
+        }
+
+        // t is the x of P.
+        private (PolynomialInNames P, Term T)? WithNames(Term T, Term c)
         {
             var exponents = LeftOut.Parts(T).OfType<Term.Exponential>().Where(HasX).Select(power => Split(power.A)).ToList();
             if (exponents.Count > 0)
@@ -222,10 +237,10 @@ public static partial class AnswerCheck
             }
             if (!CanBeRead(c) || Read(T - c) is not var (n, _) || t is null) return null;
             foreach (var (letter, above, below) in Enumerable.Reverse(roots)) n = Without(letter, above, below, n);
-            return work.TooMuch ? TooMuch() : (n.At(_ => new(0, 1)), t);
+            return work.TooMuch ? TooMuch() : (n, t);
         }
 
-        private (Polynomial, Term)? TooMuch()
+        private (PolynomialInNames, Term)? TooMuch()
         {
             IsTooMuch = true;
             return null;
@@ -278,7 +293,7 @@ public static partial class AnswerCheck
         }
 
         // What has x in it can be read as t, if as nothing else. What has none has to be made of fractions and square roots.
-        private static bool CanBeRead(Term term) => LeftOut.Parts(term) is var parts && (parts.Contains(Term.X) || parts.All(part => part is Term.Constant or Term.Sum or Term.Product or Term.Quotient or Term.SquareRoot));
+        private bool CanBeRead(Term term) => withLetters || LeftOut.Parts(term) is var parts && (parts.Contains(Term.X) || parts.All(part => part is Term.Constant or Term.Sum or Term.Product or Term.Quotient or Term.SquareRoot));
 
         private (PolynomialInNames N, PolynomialInNames D)? Read(Term term) => known.TryGetValue(term, out var before) ? before : known[term] = New(term);
 
@@ -293,10 +308,15 @@ public static partial class AnswerCheck
                     return Read(a) is var (p, q) && Read(b) is var (r, s) ? (work.Times(p, r), work.Times(q, s)) : null;
                 case Term.Quotient(var a, var b) when CanBeRead(a) && CanBeRead(b):
                     return Read(a) is var (f, g) && Read(b) is var (h, i) ? (work.Times(f, i), work.Times(g, h)) : null;
-                case Term.SquareRoot(var a) when CanBeRead(a):
+                case not (Term.Sum or Term.Product or Term.Quotient) when withLetters && !HasX(term):
+                    if (others.FirstOrDefault(other => other.Value == term) is { Value: not null } same) return (PolynomialInNames.Letter(same.Key), 1);
+                    if (!free.TryPop(out var name)) { IsTooMuch = true; return null; }
+                    others[name] = term;
+                    return (PolynomialInNames.Letter(name), 1);
+                case Term.SquareRoot(var a) when !rootsAreFunctions && CanBeRead(a):
                     if (Read(a) is not var (above, below)) return null;
-                    if (roots.Count == MostRoots) { IsTooMuch = true; return null; }
-                    roots.Add(((char)('A' + roots.Count), above, below));
+                    if (roots.Count == MostRoots || !free.TryPop(out var letter)) { IsTooMuch = true; return null; }
+                    roots.Add((letter, above, below));
                     return (PolynomialInNames.Letter(roots[^1].Letter), 1);
                 case Term.Exponential(var a) when Split(a) is var (factor, rest) && rest == w && (unit * factor).Denominator.IsOne:
                     if (BigInteger.Abs((unit * factor).Numerator) > Translation.HighestPower) { IsTooMuch = true; return null; }

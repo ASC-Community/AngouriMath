@@ -195,7 +195,6 @@ public class SolutionsTest(ITestOutputHelper output)
     // Which of the two is it?
     [InlineData("ln(x) = 1", "{ e, 2.71828182845904523536028747135 }", "one between 2.718281828187 and 2.718281828731 and exp(1) are too close to each other")]
     [InlineData("(x - 1) * (x - 1 - 10^(-12))/x = 0", "{ 1.00000000000000001 }", "it is not shown whether a solution is close to 1.00000000000")]
-    [InlineData("a/x = 1", "{ a }", "a / x - 1 has x below a line")]
     // These are polynomial equations for one function of x, with too many roots or too high powers.
     [InlineData("(sqrt(x) + sqrt(x + 1) + sqrt(x + 2))^40 = 1", "{ }", "it is too much work to see whether it is a polynomial equation for one function of x")]
     [InlineData("sqrt(x) + sqrt(x+1) + sqrt(x+2) + sqrt(x+3) + sqrt(x+4) + sqrt(x+5) + sqrt(x+6) + sqrt(x+7) + sqrt(x+8) = 30", "{ }", "it is too much work to see whether")]

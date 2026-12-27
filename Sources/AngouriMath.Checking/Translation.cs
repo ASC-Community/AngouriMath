@@ -119,12 +119,15 @@ internal sealed class Translation
     /// <summary>An entity as the user wrote it, for a text without a claim. If it is long, this is only what it is: an entity can have equal parts that are one object, and then its text can be longer than all memory.</summary>
     internal static string Text(Entity e) => IsTooLong(e) ? $"an expression of the kind {e.GetType().Name} with more than {MostPartsInText} parts" : $"{e}";
 
-    private static bool IsTooLong(Entity e)
+    /// <summary>The entity with a value in the place of a variable. Null if it is so long that it would take too much time.</summary>
+    internal static Entity? With(Entity e, string name, Entity value) => IsTooLong(e, MostParts) ? null : e.Replace(part => part is Variable v and not Constant && v.Name == name ? value : part);
+
+    private static bool IsTooLong(Entity e, int most = MostPartsInText)
     {
         var (count, next) = (0, new Stack<Entity>([e]));
-        for (; next.TryPop(out var part) && count <= MostPartsInText; count++)
+        for (; next.TryPop(out var part) && count <= most; count++)
             foreach (var inside in part.DirectChildren) next.Push(inside);
-        return count > MostPartsInText;
+        return count > most;
     }
 
     /// <summary>The entity as a term. Null if there is none, and then for all that follow too.</summary>

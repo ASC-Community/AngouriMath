@@ -110,7 +110,7 @@ internal sealed class Given
         return signs is Signs.All or Signs.None ? new(1, signs == Signs.All ? Signs.Positive : Signs.Zero) : new(PolynomialInNames.Letter(a), signs);
     }
 
-    private static Signs Turned(Signs signs)
+    internal static Signs Turned(Signs signs)
         => signs & Signs.Zero | (signs.HasFlag(Signs.Negative) ? Signs.Positive : Signs.None) | (signs.HasFlag(Signs.Positive) ? Signs.Negative : Signs.None);
 
     // Such as 2 a b - a^2 - b^2 > 0. The kernel shows it. It has another use for x, so that is called e here. No letter is.
@@ -279,11 +279,11 @@ internal sealed class Given
         => g.Terms.Keys.All(term => term.Count(one => one == letter) < 2) && RootsWithLetters.Number(Coefficient(g, letter, 1)) is { IsZero: false } m ? (letter, -1 / m * Coefficient(g, letter, 0), m) : null;
 
     // What this power of the letter is multiplied by.
-    private static PolynomialInNames Coefficient(PolynomialInNames g, char letter, int power)
+    internal static PolynomialInNames Coefficient(PolynomialInNames g, char letter, int power)
         => g.Terms.Where(term => term.Key.Count(one => one == letter) == power).Aggregate((PolynomialInNames)0, (sum, term) => sum + Product(term.Value, term.Key.Where(one => one != letter)));
 
     private static PolynomialInNames Product(Fraction number, IEnumerable<char> letters) => letters.Aggregate((PolynomialInNames)number, (product, letter) => product * PolynomialInNames.Letter(letter));
 
-    private static Term TermOf(PolynomialInNames g)
+    internal static Term TermOf(PolynomialInNames g)
         => g.IsZero ? 0 : g.Terms.Select(term => term.Key.Select(Term.Letter).Aggregate(term.Value == 1 && term.Key != "" ? null : (Term?)term.Value, (product, letter) => product is null ? letter : product * letter)!).Aggregate((sum, term) => sum + term);
 }

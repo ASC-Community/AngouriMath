@@ -51,6 +51,9 @@ internal sealed class Holes
         return holes.all;
     }
 
+    /// <summary>The term as p/q with polynomials p and q. Null if it is not read as one.</summary>
+    public static (PolynomialInNames P, PolynomialInNames Q)? AsFraction(Term term, Work work) => new Holes(work).Read(term);
+
     private void AddZeros(Term term, bool onlyDerivative)
     {
         var next = new Stack<Term>([term]);

@@ -23,10 +23,11 @@ internal static class LeftOut
 {
     private const Sort AnyReal = Sort.InBoth | Sort.OnlyEngine;
 
-    public static List<string> Of(Translation translation, string x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given given, List<Given.Way> ways, List<Given.Way> named, Work work)
+    public static List<string> Of(Translation translation, string? x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given given, List<Given.Way> ways, List<Given.Way> named, Work work)
     {
-        var names = Translation.NamesIn(left.Entity, right.Entity).Where(name => name != x).Order(StringComparer.Ordinal).Prepend(x).ToList();
-        var parts = new Dictionary<string, List<string>>();
+        var names = Translation.NamesIn(left.Entity, right.Entity).Where(name => name != x).Order(StringComparer.Ordinal).ToList();
+        if (x is not null) names.Insert(0, x);
+        var parts = new Places(translation);
         var regions = new List<Dictionary<string, Sort>>();
         foreach (var region in Regions(names).Where(region => CanHold(given, translation, region)))
         {
@@ -39,16 +40,15 @@ internal static class LeftOut
                 : (a & Sort.InBoth) == 0 ? $"{left.Name} has no real value"
                 : (b & Sort.InBoth) == 0 ? $"{right.Name} has no real value"
                 : null;
-            if (reason is null) { regions.Add(region); continue; }
-            var where = string.Join(", ", region.Where(pair => pair.Value != Sort.InBoth).Select(pair => $"{translation.LetterOf(pair.Key)} {(pair.Value == Sort.Negative ? "<" : pair.Value == Sort.Zero ? "=" : ">")} 0"));
-            (parts.TryGetValue(reason, out var list) ? list : parts[reason] = []).Add(where);
+            if (reason is null) regions.Add(region);
+            else parts.Add(region, reason);
         }
-        var all = parts.Select(part => $"{(part.Value.Count > 3 ? $"{string.Join("; ", part.Value.Take(3))}; and {part.Value.Count - 3} more parts" : string.Join("; ", part.Value))}: {part.Key}").ToList();
+        var all = parts.Texts;
         var holes = new List<Given>();
         Find(left, right);
         if (!isAntiderivative) Find(right, left);
         // That places are missing is said for all cases together.
-        if (!work.TooMuch && ways.Select(way => Points(translation, left, right, isAntiderivative, way, holes)).FirstOrDefault(point => point is not null) is { } example) all.Add(example);
+        if (!work.TooMuch && ways.Select(way => Points(translation, x is not null, left, right, isAntiderivative, way, holes)).FirstOrDefault(point => point is not null) is { } example) all.Add(example);
         return all;
 
         // Where one side has no value, and the other can have one.
@@ -88,6 +88,33 @@ internal static class LeftOut
         bool IsNowhere(Term term) => HasNoValue(term) || Holes.Of(term, false, work).Any(hole => hole.Polynomial.IsZero && hole.Signs.HasFlag(Signs.Zero));
     }
 
+    /// <summary>Where an equation can hold for the engine only: both sides can have a real value, and for one of them the term has none.</summary>
+    public static List<string> OnlyForTheEngine(Translation translation, Entity left, Entity right)
+    {
+        var parts = new Places(translation);
+        foreach (var region in Regions([.. Translation.NamesIn(left, right).OrderBy(name => translation.LetterOf(name) != 'x').ThenBy(name => name, StringComparer.Ordinal)]))
+        {
+            var values = new RealValues(translation, region);
+            var (a, b) = (values.Of(left), values.Of(right));
+            if (((a | b) & Sort.OnlyEngine) != 0 && (a & AnyReal) != 0 && (b & AnyReal) != 0) parts.Add(region, values.Reasons[0]);
+        }
+        return parts.Texts;
+    }
+
+    /// <summary>Parts such as x &lt; 0, a = 0, by the reason why they are named.</summary>
+    private sealed class Places(Translation translation)
+    {
+        private readonly Dictionary<string, List<string>> parts = [];
+
+        public void Add(Dictionary<string, Sort> region, string reason)
+        {
+            var where = string.Join(", ", region.Where(pair => pair.Value != Sort.InBoth).Select(pair => $"{translation.LetterOf(pair.Key)} {(pair.Value == Sort.Negative ? "<" : pair.Value == Sort.Zero ? "=" : ">")} 0"));
+            (parts.TryGetValue(reason, out var list) ? list : parts[reason] = []).Add(where);
+        }
+
+        public List<string> Texts => [.. parts.Select(part => $"{(part.Value.Count > 3 ? $"{string.Join("; ", part.Value.Take(3))}; and {part.Value.Count - 3} more parts" : string.Join("; ", part.Value))}: {part.Key}")];
+    }
+
     /// <summary>Whether the engine can have a real value for an entity where the conditions hold.</summary>
     public static bool CanBeReal(Entity e, Translation translation, Given given)
         => Regions([.. Translation.NamesIn(e)]).Any(region => CanHold(given, translation, region) && (new RealValues(translation, region, given).Of(e) & AnyReal) != 0);
@@ -112,9 +139,10 @@ internal static class LeftOut
     private static readonly Fraction[] Numbers = [0, 1, -1, 2, -2, new(1, 2), new(-1, 2), 3, -3, new(1, 3), new(-1, 3), new(7, 2), new(-7, 2), new(1, 10), new(-1, 10), 10, -10, 100, -100];
 
     // A letter that the conditions give a value has that value in the terms, and is not a part of the point.
-    private static string? Points(Translation translation, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given.Way way, List<Given> holes)
+    private static string? Points(Translation translation, bool withX, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given.Way way, List<Given> holes)
     {
-        var (names, l, r) = (way.Free(translation.Letters.Prepend('x')), way.Put(left.Term), way.Put(right.Term));
+        var (names, l, r) = (way.Free(withX ? translation.Letters.Prepend('x') : translation.Letters), way.Put(left.Term), way.Put(right.Term));
+        if (names.Count == 0 && !withX) return null;
         var points = names is ['x'] ? Numbers.Concat(Zeros([l, r])).Distinct().Select(x => new[] { x })
             : Numbers.Take(9).SelectMany(x => Numbers.Take(9).Select((_, row) => names.Skip(1).Select((_, k) => Numbers[(row + k * (row + 1)) % 9]).Prepend(x).ToArray()));
         // Not many of these fit conditions such as a > 5 and b < a. So others are tried too: the numbers at the ends, and those next to them.
@@ -130,12 +158,12 @@ internal static class LeftOut
 
         bool IsIn(Given hole, Dictionary<char, Fraction> at)
         {
-            var all = translation.Letters.Prepend('x').ToDictionary(letter => letter, letter => way.At(letter, at));
+            var all = (withX ? translation.Letters.Prepend('x') : translation.Letters).ToDictionary(letter => letter, letter => way.At(letter, at));
             return !all.ContainsValue(null) && hole.Hold(letter => all[letter]!.Value);
         }
     }
 
-    private static IEnumerable<Fraction[]> Fitting(List<char> names, Given.Way way)
+    internal static IEnumerable<Fraction[]> Fitting(List<char> names, Given.Way way)
     {
         const int Tried = 5000, Found = 81;
         var numbers = way.Ends.SelectMany(end => new[] { end, end + 1, end - 1 }).Concat(Numbers.Take(9)).Distinct().ToList();
