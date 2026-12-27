@@ -83,6 +83,12 @@ public class CasesTest
     [InlineData("piecewise(x * (a - b)/(a - b) provided a > 1, x)", "1", "with a > 1: a = b: F has no value")]
     [InlineData("e^((a + 1) * x + b * x)/(a + 1 + b)", "e^((a + 1) * x) * e^(b * x)", "a = -b - 1: F has no value")]
     [InlineData("2 * sqrt((a - b) * x + b)/(a - b)", "1/sqrt((a - b) * x + b)", "a = b: F has no value")]
+    [InlineData("e^(x/a) * e^(x/b)/(1/a + 1/b)", "e^(x/a) * e^(x/b)", "a = -b: F has no value")]
+    [InlineData("x * (a * b - 2)/(a * b - 2) + 0/(c^5 - c - 1) provided a^2 = 2 and b^2 = 2", "1 provided a^2 = 2 and b^2 = 2", "with a = -sqrt(2) and b = -sqrt(2): F has no value | with a = sqrt(2) and b = sqrt(2): F has no value | with a^2 - 2 = 0 and b^2 - 2 = 0: c^5 - c - 1 = 0: F has no value")]
+    // Where f has no value either, there is nothing to name. But the check finds no x, and says so.
+    [InlineData("x provided a^2 = 2 and b^2 = 2", "(a * b - 2)/(a * b - 2) provided a^2 = 2 and b^2 = 2", "with a = -sqrt(2) and b = -sqrt(2): nothing is shown, as no x was found for which all of it has a value | with a = sqrt(2) and b = sqrt(2): nothing is shown, as no x was found for which all of it has a value")]
+    // This is said once.
+    [InlineData("x * (a * b - 2)/(a * b - 2) provided a^2 = 2 and b^2 = 2", "1 provided a^2 = 2 and b^2 = 2", "with a = -sqrt(2) and b = -sqrt(2): F has no value | with a = sqrt(2) and b = sqrt(2): F has no value")]
     [InlineData("x * (a * b - 7)/(a * b - 7)", "1", "a*b - 7 = 0: F has no value")]
     [InlineData("x * (a^2 - 7)/(a^2 - 7) provided a > 0", "1 provided a > 0", "with a > 0: a^2 - 7 = 0: F has no value")]
     [InlineData("x * (a^2 * b - a^2)/(a^2 * b - a^2) provided a > 0", "1 provided a > 0", "with a > 0: b = 1: F has no value")]
@@ -121,9 +127,9 @@ public class CasesTest
     [Theory]
     [InlineData("x^2 provided a^2 < 0", NoNumbers)]
     [InlineData("x^2 provided a > 1 and a < 0", NoNumbers)]
-    [InlineData("x^2 provided a > 2 and a < 1", NoNumbers)]
     [InlineData("piecewise(x^2 provided a > 0 and -2 * a > 0)", NoNumbers)]
     // This is not shown to be so, and the kernel finds no example.
+    [InlineData("x^2 provided a > 2 and a < 1", "no numbers for the letters were found for which the conditions hold, so the claim may be about nothing")]
     [InlineData("x^2 provided a > b and b > c and c > a", "no numbers for the letters were found for which the conditions hold, so the claim may be about nothing")]
     [InlineData("x^2/2 provided a^2 = 2 and a * b = 1", "it is not shown for which numbers this holds")]
     [InlineData("piecewise(x^2/2 provided x > 0, x^2/2)", "the condition x > 0 is about x")]
@@ -144,8 +150,17 @@ public class CasesTest
     [InlineData("(sqrt(a)^2 - 5)/(a - 5) provided a < 5", "1 provided a < 5", CheckStatus.ProvedInPart, "with x < 5: x < 0: (sqrt(x)) ^ 2 can be a real number though a part of it is not real | with x < 5: x = -1, and perhaps others: the right side has a value there, and the left side has none")]
     [InlineData("tan(x) * cos(x)", "sin(x) provided not cos(x) = 0", CheckStatus.ProvedInPart, "whether the condition not cos(x) = 0 is right")]
     [InlineData("1 provided a^2 = 2 and b^2 = 3", "1", CheckStatus.ProvedInPart, "with x^2 - 2 != 0: the left side has no value | with x^2 - 2 = 0 and b^2 - 3 != 0: the left side has no value")]
+    // The second condition follows from the first one.
+    [InlineData("1 provided a^2 = 2 and a^3 = 2 * a", "1", CheckStatus.ProvedInPart, "with x^2 - 2 != 0: the left side has no value")]
     [InlineData("(a - b)/(a - b)", "(a - c)/(a - c)", CheckStatus.ProvedInPart, "x = 0, b < 0, c = 0; x = 0, b > 0, c = 0: the right side has no real value | x = 0, b = 0, c < 0; x = 0, b = 0, c > 0: the left side has no real value | x = b: the left side has no value | x = c: the right side has no value")]
     [InlineData("(a - b)/(a - b)", "(b - a)/(b - a)", CheckStatus.Proved, "")]
+    [InlineData("a/(b - b)", "1", CheckStatus.NotChecked, "x < 0, b = 0; x = 0, b = 0; x > 0, b = 0: the left side has no real value | the left side has no value")]
+    [InlineData("a + 1/(2 - 2)", "1", CheckStatus.NotChecked, "the left side has no value")]
+    [InlineData("1 provided a^2 = 2 and b^2 = 2", "(a * b - 2)/(a * b - 2) provided a^2 = 2 and b^2 = 2", CheckStatus.ProvedInPart, "with x = -sqrt(2) and b = -sqrt(2): the right side has no value | with x = sqrt(2) and b = sqrt(2): the right side has no value")]
+    [InlineData("(a * b - 2)/(a * b - 2) provided a^2 = 2 and b^2 = 2", "(2 - a * b)/(2 - a * b) provided a^2 = 2 and b^2 = 2", CheckStatus.ProvedInPart, "with x = -sqrt(2) and b = -sqrt(2): nothing is shown, as no x was found for which all of it has a value | with x = sqrt(2) and b = sqrt(2): nothing is shown, as no x was found for which all of it has a value")]
+    // (a b - 1)^2 is 0 only for a b = 1.
+    [InlineData("0/((a * b - 1)^2) provided not a * b = 1", "0 provided not a * b = 1", CheckStatus.Proved, "")]
+    [InlineData("0 * ln((a * b - 1)^2) provided not a * b = 1", "0 provided not a * b = 1", CheckStatus.Proved, "")]
     // a + 1 + b is 0 only for a = -1 and b = 0, and there the right side is 1/(0 + 0 cos(c)).
     [InlineData("(a + 1 + b)/((a + 1 + b) * (a + 1 + b * cos(c))) provided a = b - 1", "1/(a + 1 + b * cos(c)) provided a = b - 1", CheckStatus.Proved, "")]
     [InlineData("abs(x)", "piecewise(x provided x >= -1, -x)", CheckStatus.Refuted, "")]
@@ -172,10 +187,20 @@ public class CasesTest
         Assert.Contains($"F has more than {Holes.Most} parts that can have no value, and not all of them were looked at", result.LeftOut);
     }
 
-    /// <summary>The power has too many terms if it is written as a polynomial.</summary>
+    /// <summary>The work is counted for all cases together, and here it is used up before the last one. So a = -1 is not found there. The claims are proved all the same.</summary>
     [Fact]
-    public void TooLongToFindWhereItHasNoValue()
-        => Assert.Contains("F is too long to find where it has no value", Antiderivative("x + 0/((a + b + c + d + g + h + k + m)^16 + 1)", "1").LeftOut);
+    public void TooMuchWorkToFindWhereItHasNoValue()
+    {
+        const string Letters = "abcdfg";
+        var first = $"a + {string.Join(" + ", Letters.SelectMany(p => Letters.Where(q => q > p).Select(q => $"0/({p} - {q})")))}";
+        var result = AnswerCheck.AreEqual($"piecewise({first} provided a * b * c * d * f * g > 3, {first} provided a * b * c * d * f * g > 2, {first} provided a * b * c * d * f * g > 1, a + 0/(a + 1))", "a");
+        Assert.Equal(CheckStatus.ProvedInPart, result.Status);
+        Assert.Contains("not all places without a value were looked at", result.LeftOut);
+        Assert.DoesNotContain(result.LeftOut, part => part.EndsWith("x = -1: the left side has no value", StringComparison.Ordinal));
+        Assert.Contains(" b*c*d*f*g*x - 1 <= 0 for which both sides have a value: x + 0/(x + 1) = x", result.Claim);
+        // This is too long to be written as a polynomial. Then no wrong place is named.
+        Assert.Equal("not all places without a value were looked at", Assert.Single(Antiderivative("x + 0/((a + b + c + d + g + h + k + m)^16 + 1)", "1").LeftOut));
+    }
 
     /// <summary>Each condition is that two letters are above 0. It fails in two ways, so the number of parts is doubled each time.</summary>
     [Fact]
@@ -190,8 +215,10 @@ public class CasesTest
     [InlineData("x^2", "piecewise(1 provided x = 0, x^2)", "for x = 0 for which both sides have a value: 0*0 = 1", "for x = 0 the right side is larger")]
     [InlineData("x * a", "piecewise(x * a + 1 provided x = a^2, x * a)", "with x = a^2 for which both sides have a value: a*a*a = a*a*a + 1", "for x = 4, a = 2 the right side is larger")]
     [InlineData("x", "piecewise(x + 1 provided x = b^3 and b = a^2 - 2, x)", "with x = b^3 and b = a^2 - 2 for which both sides have a value: (-2 + a*a)*(-2 + a*a)*(-2 + a*a) = (-2 + a*a)*(-2 + a*a)*(-2 + a*a) + 1", "for x = 8, a = 2 the right side is larger")]
-    [InlineData("x", "piecewise(x + 1 provided x^2 = 2, x)", "for x = -sqrt(2) for which both sides have a value: 0 - sqrt(2) = 0 - sqrt(2) + 1", "for x = -sqrt(2) the right side is larger")]
-    [InlineData("x", "piecewise(x + 1 provided x^2 - 2 * a * x + a^2 = 2, x)", "for every real a with x = a - sqrt(2) for which both sides have a value: a - sqrt(2) = a - sqrt(2) + 1", "for x = 2 - sqrt(2), a = 2 the right side is larger")]
+    [InlineData("x", "piecewise(x + 1 provided x^2 = 2, x)", "for x = -sqrt(2) for which both sides have a value: -sqrt(2) = -sqrt(2) + 1", "for x = -sqrt(2) the right side is larger")]
+    [InlineData("x", "piecewise(x + 1 provided x^2 - 2 * a^2 * x + a^4 = 2, x)", "for every real a with x = a^2 - sqrt(2) for which both sides have a value: a*a - sqrt(2) = a*a - sqrt(2) + 1", "for x = 2*2 - sqrt(2), a = 2 the right side is larger")]
+    // For b = 1/2 x + 4 it is x <= -1 or 0 <= x <= 1.
+    [InlineData("x provided 2 * b = x + 8", "sqrt(x) * sqrt(b) provided x^3 - x <= 0", "with x^3 - x <= 0 and b = 1/2*x + 4 for which both sides have a value: x = sqrt(x)*sqrt(4 + 1/2*x)", "for x = 1/2 the right side is larger")]
     [InlineData("x * a", "piecewise(x^2 + 1 provided a = 3, x * a)", "with a = 3 for which both sides have a value: x*3 = x*x + 1", "for x = 2 the left side is larger")]
     public void TheReasonOfARefutation(string left, string right, string claim, string reason)
     {

@@ -25,7 +25,10 @@ internal sealed class Given
 
     private readonly Dictionary<Entity, Sort?> signs = new(ReferenceEqualityComparer.Instance);
 
-    private Given(List<Condition> conditions) => Conditions = conditions;
+    // All of the work is counted here, together with that for other conditions.
+    private readonly Work work;
+
+    private Given(List<Condition> conditions, Work work) => (Conditions, this.work) = (conditions, work);
 
     public List<Condition> Conditions { get; }
 
@@ -38,30 +41,24 @@ internal sealed class Given
     private static (PolynomialInNames Left, string Relation, PolynomialInNames Right) Sides(Condition condition)
     {
         var (left, right, signs) = (condition.Polynomial, (PolynomialInNames)0, condition.Signs);
-        if (Linear(left) is var (letter, value, m)) (left, right, signs) = (PolynomialInNames.Letter(letter), value, m.Sign > 0 ? signs : Turned(signs));
+        // "x = a" is easier to read than "a = x".
+        if ((Linear(left, PolynomialInNames.X) ?? Linear(left)) is var (letter, value, m)) (left, right, signs) = (PolynomialInNames.Letter(letter), value, m.Sign > 0 ? signs : Turned(signs));
         return (left, signs switch { Signs.Zero => "=", Signs.NotZero => "!=", Signs.Negative => "<", Signs.Positive => ">", Signs.AtMostZero => "<=", _ => ">=" }, right);
     }
 
-    /// <summary>These, and another one. Null if they never hold together.</summary>
-    public Given? And(Condition other) => Of([.. Conditions, other]) is { } both && both.Ways() is not [] ? both : null;
+    /// <summary>These, and another one. Null if they never hold together. This is only for the places that are named, and looks further than <see cref="Of"/>. If it were wrong, a place would not be named, but no part of the claim would be left away.</summary>
+    public Given? And(Condition other) => Of([.. Conditions, other], work) is { } both && both.Ways(true) is not [] ? both : null;
 
-    /// <summary>All of the conditions together. Null if they never hold.</summary>
-    public static Given? Of(IEnumerable<Condition> conditions)
-    {
-        if (RootsWithLetters.Together([.. conditions.Select(Shorter)]) is not { } all || all.Exists(IsNever)) return null;
-        var given = new Given(all);
-        var letters = all.SelectMany(one => one.Polynomial.Letters).Distinct().ToList();
-        // For more letters there are too many signs to try.
-        return letters.Count is 0 or > 6 || Regions(letters).Any(given.CanHold) && Regions(letters).Any(new Given(WhatFollows(all)).CanHold) ? given : null;
-    }
+    /// <summary>All of the conditions together. Null if they never hold. If there was too much work, nothing is shown about them.</summary>
+    public static Given? Of(IEnumerable<Condition> conditions, Work work)
+        => RootsWithLetters.Together([.. conditions.Select(Shorter)]) is { } all && !all.Exists(one => IsNever(one, work)) && new Given(all, work) is var given && given.CanHold() ? given : null;
 
     // Conditions that follow, with more to see from the signs. If these never hold, the given ones do not either.
     // - What remains if another condition is divided by an equation. So (a b - 1)^2 != 0 and a b - 1 = 0 give 0 != 0, and a^2 - 4 > 0 and a^2 + b^2 - 2 = 0 give -b^2 - 2 > 0.
     // - With a number A above 0, A ((x - c)^2 - s) is 0 only if s >= 0, and below 0 only if s > 0. So x^2 - a x + a^2 = 0 gives -3/4 a^2 >= 0.
     // - A letter with an end is counted from there: a b - 1 = 0 is a b + a + b = 0 for a > 1 and b > 1.
-    private static List<Condition> WhatFollows(List<Condition> all)
+    private static List<Condition> WhatFollows(List<Condition> all, Work work)
     {
-        var work = new Work(100_000);
         var more = all.ToList();
         foreach (var one in all)
         {
@@ -117,16 +114,26 @@ internal sealed class Given
         => signs & Signs.Zero | (signs.HasFlag(Signs.Negative) ? Signs.Positive : Signs.None) | (signs.HasFlag(Signs.Positive) ? Signs.Negative : Signs.None);
 
     // Such as 2 a b - a^2 - b^2 > 0. The kernel shows it. It has another use for x, so that is called e here. No letter is.
-    private static bool IsNever(Condition condition)
+    private static bool IsNever(Condition condition, Work work)
     {
-        var (g, work) = (condition.Polynomial, new Work(100_000));
+        // The kernel does not show that a polynomial is always 0. It is not asked.
+        if (condition.Signs == Signs.NotZero) return false;
+        var g = condition.Polynomial;
         if (g.Letters.Contains(PolynomialInNames.X)) g = RootsWithLetters.Put(g, PolynomialInNames.X, PolynomialInNames.Letter('e'), work);
-        return !work.TooMuch && (condition.Signs == Signs.Zero ? RootsWithLetters.IsAlways(g, Signs.Positive) || RootsWithLetters.IsAlways(g, Signs.Negative) : RootsWithLetters.IsAlways(g, Signs.All & ~condition.Signs));
+        // About the microseconds that the kernel takes, measured with one to eight letters.
+        return work.Allows(1000 + 8 * g.Terms.Count * Math.Pow(3, g.Letters.Count()), 0) && (condition.Signs == Signs.Zero ? RootsWithLetters.IsAlways(g, Signs.Positive) || RootsWithLetters.IsAlways(g, Signs.Negative) : RootsWithLetters.IsAlways(g, Signs.All & ~condition.Signs));
     }
 
     private static IEnumerable<Func<char, Sort>> Regions(List<char> letters)
         => letters.Aggregate((IEnumerable<string>)[""], (all, _) => all.SelectMany(one => new[] { one + "-", one + "0", one + "+" }))
             .Select(one => (Func<char, Sort>)(letter => one[letters.IndexOf(letter)] switch { '-' => Sort.Negative, '0' => Sort.Zero, _ => Sort.Positive }));
+
+    // For more than six letters there are too many signs to try.
+    private bool CanHold()
+    {
+        var letters = Conditions.SelectMany(one => one.Polynomial.Letters).Distinct().ToList();
+        return letters.Count is 0 or > 6 || !work.Allows(Math.Pow(3, letters.Count) * Conditions.Sum(one => one.Polynomial.Terms.Count), 0) || Regions(letters).Any(CanHold);
+    }
 
     /// <summary>False if the conditions hold for no numbers with these signs. A sum of numbers above 0 is above 0, and so on. If it is not known, this is true.</summary>
     public bool CanHold(Func<char, Sort> signOf) => Conditions.TrueForAll(one => ((Sort)one.Signs & one.Polynomial.Terms.Aggregate(Sort.Zero, (sum, term) =>
@@ -181,22 +188,23 @@ internal sealed class Given
     }
 
     /// <summary>All ways in which the conditions can hold. Null if there is an equation that is not solved.</summary>
-    public List<Way>? Ways() => Ways(Conditions, new Work(1_000_000));
+    /// <param name="further">Whether those are left away that <see cref="WhatFollows"/> excludes. Not for a claim.</param>
+    public List<Way>? Ways(bool further) => further || Conditions.Exists(one => one.Signs == Signs.Zero) ? Ways(Conditions, further, work) : [new(Conditions, [])];
 
-    private static List<Way>? Ways(List<Condition> conditions, Work work)
+    private static List<Way>? Ways(List<Condition> conditions, bool further, Work work)
     {
         // Then some polynomials are 0 that are not.
         if (work.TooMuch) return null;
-        if (Of(conditions) is not { Conditions: var all }) return [];
+        if (Of(conditions, work) is not { Conditions: var all } || further && !new Given(WhatFollows(all, work), work).CanHold()) return [];
         var equations = all.Where(one => one.Signs == Signs.Zero).ToList();
         if (equations.Count == 0) return [new(all, [])];
         // First those that give a letter as a polynomial, as that can be put into the others.
         foreach (var equal in equations)
             if (Linear(equal.Polynomial) is var (letter, value, _)) return With(equal, letter, value);
         foreach (var equal in equations)
-            if (Factors(equal.Polynomial) is var factors && factors[0] != equal.Polynomial)
+            if (Factors(equal.Polynomial, work) is var factors && factors[0] != equal.Polynomial)
             {
-                var parts = factors.Select(factor => Ways([.. all.Where(one => one != equal), new(factor, Signs.Zero)], work)).ToList();
+                var parts = factors.Select(factor => Ways([.. all.Where(one => one != equal), new(factor, Signs.Zero)], further, work)).ToList();
                 return parts.Contains(null) ? null : [.. parts.SelectMany(part => part!)];
             }
         foreach (var equal in equations)
@@ -204,18 +212,18 @@ internal sealed class Given
         return null;
 
         List<Way>? With(Condition equal, char letter, PolynomialInNames value)
-            => Ways([.. all.Where(one => one != equal).Select(one => one with { Polynomial = RootsWithLetters.Put(one.Polynomial, letter, value, work) })], work)?.Select(way => way with { Values = [(letter, TermOf(value), $"{value}"), .. way.Values] }).ToList();
+            => Ways([.. all.Where(one => one != equal).Select(one => one with { Polynomial = RootsWithLetters.Put(one.Polynomial, letter, value, work) })], further, work)?.Select(way => way with { Values = [(letter, TermOf(value), $"{value}"), .. way.Values] }).ToList();
 
         // center - sqrt(size) and center + sqrt(size) are no fractions, so they are not put into the other conditions. Those that say nothing about this letter are solved, and the rest is decided if there is no letter left.
         List<Way>? WithRoots(Condition equal, char letter, PolynomialInNames center, Fraction size)
         {
-            if (Ways([.. all.Where(one => !one.Polynomial.Letters.Contains(letter))], work) is not { } rest) return null;
-            var ways = new List<Way>();
+            if (Ways([.. all.Where(one => !one.Polynomial.Letters.Contains(letter))], further, work) is not { } rest) return null;
+            var (ways, root) = (new List<Way>(), Term.Sqrt(size));
             foreach (var sign in new[] { -1, 1 })
                 foreach (var way in rest)
                 {
                     var text = $"{(center.IsZero ? sign < 0 ? "-" : "" : $"{center} {(sign < 0 ? "-" : "+")} ")}sqrt({size})";
-                    var next = new Way([.. all.Where(one => one != equal && one.Polynomial.Letters.Contains(letter)), .. way.Others], [(letter, center.IsZero && sign > 0 ? Term.Sqrt(size) : TermOf(center) + sign * Term.Sqrt(size), text), .. way.Values]);
+                    var next = new Way([.. all.Where(one => one != equal && one.Polynomial.Letters.Contains(letter)), .. way.Others], [(letter, center.IsZero ? sign > 0 ? root : -1 * root : TermOf(center) + sign * root, text), .. way.Values]);
                     var signs = next.Others.Select(one => (Condition: one, Sign: Decide.SignOf(next.Put(TermOf(one.Polynomial))))).ToList();
                     if (signs.Exists(one => one.Sign != Sign.Unknown && !one.Condition.Signs.HasFlag(one.Sign switch { Sign.Negative => Signs.Negative, Sign.Zero => Signs.Zero, _ => Signs.Positive }))) continue;
                     // Such as a b = 1 for a = sqrt(2).
@@ -227,15 +235,15 @@ internal sealed class Given
     }
 
     /// <summary>Polynomials of which one is 0 exactly where p is: x + a and x - a for x^2 - a^2, and a and x + 1 for a x + a. If there are none to be found, it is p.</summary>
-    public static PolynomialInNames[] Factors(PolynomialInNames p)
+    public static PolynomialInNames[] Factors(PolynomialInNames p, Work work)
     {
         // Such as 2 a.
         if (p.IsZero || p.Terms.Count == 1 && p.Terms.First().Key.Length < 2) return [p];
         if (p.Letters.Where(letter => p.Terms.Keys.All(term => term.Contains(letter))).ToList() is [var a, ..])
-            return [PolynomialInNames.Letter(a), .. Factors(p.Terms.Aggregate((PolynomialInNames)0, (sum, term) => sum + Product(term.Value, Without(term.Key, $"{a}")!)))];
+            return [PolynomialInNames.Letter(a), .. Factors(p.Terms.Aggregate((PolynomialInNames)0, (sum, term) => sum + Product(term.Value, Without(term.Key, $"{a}")!)), work)];
         if (Linear(p) is null)
-            foreach (var letter in XFirst(p.Letters))
-                if (Square(p, letter, new(100_000)) is var (center, size, _) && SquareRoot(size) is { } root && PolynomialInNames.Letter(letter) - center is var middle) return root.IsZero ? [middle] : [middle + root, middle - root];
+            foreach (var letter in XLast(p))
+                if (Square(p, letter, work) is var (center, size, _) && SquareRoot(size) is { } root && PolynomialInNames.Letter(letter) - center is var middle) return root.IsZero ? [middle] : [middle + root, middle - root];
         return [p];
     }
 
@@ -247,7 +255,7 @@ internal sealed class Given
     // The letter is center - sqrt(size) or center + sqrt(size) exactly where g is 0.
     private static (char Letter, PolynomialInNames Center, Fraction Size)? Roots(PolynomialInNames g, Work work)
     {
-        foreach (var letter in XFirst(g.Letters))
+        foreach (var letter in XLast(g))
             if (Square(g, letter, work) is var (center, size, _) && RootsWithLetters.Number(size) is { } number) return (letter, center, number);
         return null;
     }
@@ -261,16 +269,14 @@ internal sealed class Given
         return work.TooMuch ? null : (center, size, a);
     }
 
-    // "x = a" is easier to read than "a = x".
-    private static IEnumerable<char> XFirst(IEnumerable<char> letters) => letters.OrderBy(letter => letter != PolynomialInNames.X);
+    // The kernel knows most about x. So another letter is written by x, and not x by that one.
+    private static IEnumerable<char> XLast(PolynomialInNames g) => g.Letters.OrderBy(letter => letter == PolynomialInNames.X);
 
     // For g = m (letter - value) with a number m: the letter, the value and m.
-    private static (char Letter, PolynomialInNames Value, Fraction Factor)? Linear(PolynomialInNames g)
-    {
-        foreach (var letter in XFirst(g.Letters))
-            if (g.Terms.Keys.All(term => term.Count(one => one == letter) < 2) && RootsWithLetters.Number(Coefficient(g, letter, 1)) is { } m) return (letter, -1 / m * Coefficient(g, letter, 0), m);
-        return null;
-    }
+    private static (char Letter, PolynomialInNames Value, Fraction Factor)? Linear(PolynomialInNames g) => XLast(g).Select(letter => Linear(g, letter)).FirstOrDefault(one => one is not null);
+
+    private static (char Letter, PolynomialInNames Value, Fraction Factor)? Linear(PolynomialInNames g, char letter)
+        => g.Terms.Keys.All(term => term.Count(one => one == letter) < 2) && RootsWithLetters.Number(Coefficient(g, letter, 1)) is { IsZero: false } m ? (letter, -1 / m * Coefficient(g, letter, 0), m) : null;
 
     // What this power of the letter is multiplied by.
     private static PolynomialInNames Coefficient(PolynomialInNames g, char letter, int power)

@@ -16,6 +16,8 @@ namespace AngouriMath.Checking;
 public static partial class AnswerCheck
 {
     private const int MostParts = 16;
+    /// <summary>The work for the conditions and for the places without a value, of all cases together. It takes some seconds. If there is more, it is not <see cref="CheckStatus.Proved"/>.</summary>
+    private const int MostWork = 5_000_000;
 
     // If the conditions say what x is, it is in none of the terms any more. The kernel names a number for it all the same, and that is not the right one.
     private static string WithTheRightX(string reason, Given.Way way)
@@ -45,27 +47,36 @@ public static partial class AnswerCheck
     /// </remarks>
     private static Checked InCases(string x, (Entity Entity, string Name) left, (Entity Entity, string Name) right, bool isAntiderivative, Func<string, Term, Term, string> claimOf, Func<Term, Term, string, TermCondition[], Finding> ask)
     {
-        var (proved, open, leftOut) = (new List<string>(), new List<(string Where, Checked Result)>(), new List<string>());
+        var (proved, open, leftOut, work) = (new List<string>(), new List<(string Where, Checked Result)>(), new List<string>(), new Work(MostWork));
         // Each part has its own, as one that has refused something refuses all that follows. The letters are the same in all of them.
         Translation New() => new(x, left.Entity, right.Entity);
         foreach (var (s, given1, dropped1, why1) in CasesOf(left.Entity, []))
             foreach (var (t, given2, dropped2, why2) in CasesOf(right.Entity, []))
             {
-                if (Given.Of([.. given1, .. given2]) is not { } given) continue;
+                if (Given.Of([.. given1, .. given2], work) is not { } given) continue;
                 var (where, translation) = (given.Text == "" ? "" : $"with {given.Text}: ", New());
                 // If it is not known what a side is, or if it cannot be read, it can have a value.
                 bool HasValue(Entity? e, string why) => e is null ? why != "" : where == "" || New() is var its && (its.Of(e) is null || LeftOut.CanBeReal(e, its, given));
                 var (hasS, hasT) = (HasValue(s, why1), HasValue(t, why2));
                 // Such as a = 0 and b = 0 for f = 1/(a x^2 + b): an antiderivative does not have to say anything there.
                 if (!hasT && (isAntiderivative || !hasS)) continue;
-                if (!hasS || !hasT) leftOut.Add($"{where}{(hasS ? right.Name : left.Name)} has no value");
+                if (!hasS || !hasT)
+                {
+                    // Not for a^2 = 2 and a^3 != 2 a, as there are no such numbers.
+                    if (given.Ways(true) is not []) leftOut.Add($"{where}{(hasS ? right.Name : left.Name)} has no value");
+                }
                 else if (s is null || t is null) open.Add((where, NotChecked(s is null ? why1 : why2)));
                 else if (translation.Of(s) is not { } termOfS || translation.Of(t) is not { } termOfT) open.Add((where, NotChecked(translation.WhyNot!)));
-                else if (given.Ways() is not { } ways) open.Add((where, NotChecked("it is not shown for which numbers this holds")));
+                else if (given.Ways(false) is not { } ways) open.Add((where, NotChecked("it is not shown for which numbers this holds")));
                 else
                 {
+                    // Such as a = sqrt(2) and b = sqrt(2) for 1/(a b - 2): there is nothing to ask then.
+                    bool HasNone(Term side, Given.Way way) => way.Values.Count > 0 && LeftOut.HasNoValue(way.Put(side));
+                    var nowhere = ways.FindAll(way => HasNone(termOfS, way) ? !HasNone(termOfT, way) : !isAntiderivative && HasNone(termOfT, way));
+                    leftOut.AddRange(nowhere.Select(way => $"with {way.Text}: {(HasNone(termOfS, way) ? left.Name : right.Name)} has no value"));
+                    ways = [.. ways.Except(nowhere)];
                     // The same for all ways.
-                    var missing = new Lazy<List<string>>(() => LeftOut.Of(translation, x, (s, termOfS, left.Name), (t, termOfT, right.Name), isAntiderivative, given, ways));
+                    var missing = new Lazy<List<string>>(() => LeftOut.Of(translation, x, (s, termOfS, left.Name), (t, termOfT, right.Name), isAntiderivative, given, ways, nowhere, work));
                     foreach (var way in ways)
                     {
                         var (free, l, r, with) = (way.Free(translation.Letters.Prepend('x')), way.Put(termOfS), way.Put(termOfT), way.Text == "" ? "" : $"with {way.Text}");
@@ -79,6 +90,7 @@ public static partial class AnswerCheck
                 }
             }
         if (proved.Count == 0 && open.Count == 0) return NotChecked("there are no numbers for which the conditions hold and all of it has a value");
+        if (work.TooMuch) leftOut.Add("not all places without a value were looked at");
         var first = proved.Count > 0 ? null : open.MinBy(part => part.Result.Status).Result;
         leftOut.AddRange(open.Where(part => part.Result != first).Select(part => $"{part.Where}{(part.Result.Status == CheckStatus.CheckedByNumbers ? "compared by numbers only" : "nothing is shown")}, as {part.Result.Reason}"));
         var all = first is null ? new(leftOut.Count == 0 ? CheckStatus.Proved : CheckStatus.ProvedInPart, string.Join("; and ", proved), [.. leftOut.Distinct()], "") : first with { LeftOut = [.. leftOut.Concat(first.LeftOut).Distinct()] };
@@ -105,7 +117,7 @@ public static partial class AnswerCheck
                     foreach (var inside in CasesOf(value, [.. part, .. hasValue, .. read.Holds])) yield return inside;
                     foreach (var under in read.Under) yield return new(null, [.. part, new(under, Signs.Zero)], [], $"the condition {Translation.Text(condition)} has a division by 0");
                 }
-                parts = [.. parts.SelectMany(part => read.Fails.Select(fail => (List<Condition>)[.. part, .. hasValue, .. fail])).Where(part => Given.Of(part) is not null)];
+                parts = [.. parts.SelectMany(part => read.Fails.Select(fail => (List<Condition>)[.. part, .. hasValue, .. fail])).Where(part => Given.Of(part, work) is not null)];
                 if (parts.Count <= MostParts) continue;
                 yield return new(null, given, [], $"it has more than {MostParts} parts");
                 yield break;

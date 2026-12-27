@@ -13,10 +13,12 @@ namespace AngouriMath.Checking.Tests;
 /// <summary>Conditions on the letters, and the solution of the equations among them.</summary>
 public class GivenTest
 {
-    private static Given? Of(string conditions)
+    private static Given? Of(string conditions) => Given.Of(Read(conditions), new Work(1_000_000));
+
+    private static List<Condition> Read(string conditions)
     {
         Entity e = conditions;
-        return Given.Of(RootsWithLetters.Read(e, new(new Translation("x", e, "a + b + c")))!.Holds);
+        return RootsWithLetters.Read(e, new(new Translation("x", e, "a + b + c")))!.Holds;
     }
 
     [Theory]
@@ -57,10 +59,16 @@ public class GivenTest
     [InlineData("a = b + 1 and a * b + 1 > 0", "b^2 + b + 1 > 0 and a = b + 1")]
     [InlineData("a = b + 1 and a * b + 1 < 0", "")]
     [InlineData("a^5 = a + 1", "not solved")]
+    // The kernel knows most about x. So the other letter is written by it.
+    [InlineData("2 * a = x + 8 and x^3 > x", "x^3 - x > 0 and a = 1/2*x + 4")]
+    [InlineData("a^2 - 2 * a * x + x^2 = 3", "a = x - sqrt(3) | a = x + sqrt(3)")]
+    // These never hold. This is only seen where places are named.
+    [InlineData("a > 2 and a < 1", "a > 2 and a < 1")]
+    [InlineData("a > 2 and a < 1 and b = c", "a > 2 and a < 1 and b = c")]
     // This is too much work. Then it must not be said that there are no such numbers.
     [InlineData("a = b + c + d + g + h + k + m + n and a^16 + b > 1", "not solved")]
     public void Ways(string conditions, string ways)
-        => Assert.Equal(ways, Of(conditions)!.Ways() is { } all ? string.Join(" | ", all.Select(way => way.Text)) : "not solved");
+        => Assert.Equal(ways, Of(conditions)!.Ways(false) is { } all ? string.Join(" | ", all.Select(way => way.Text)) : "not solved");
 
     [Theory]
     [InlineData("a^2 < 0")]
@@ -69,7 +77,15 @@ public class GivenTest
     [InlineData("a > 0 and b > 0 and a * b < 0")]
     [InlineData("2 * a * b > a^2 + b^2")]
     [InlineData("a > 0 and b > 0 and c > 0 and k > 0 and a * b * c * k < 0")]
-    // By the ends of the letters, by an equation in the other condition, and by a discriminant.
+    // The kernel is asked for these. One without x is decided before, when it is read.
+    [InlineData("x^2 + b^2 + c^2 - x * b - b * c - c * x < 0")]
+    [InlineData("x^2 * b^2 - x * b + 1 < 0")]
+    [InlineData("-a^2 + a * b - b^2 > 0")]
+    [InlineData("a^2 - a * b + b^2 < 0 and not b = 0")]
+    public void Never(string conditions) => Assert.Null(Of(conditions));
+
+    /// <summary>By the ends of the letters, by an equation in the other condition, and by a discriminant.</summary>
+    [Theory]
     [InlineData("a > 2 and a < 1")]
     [InlineData("a^2 = 2 and a^4 = 5")]
     [InlineData("a > 1 and b > 1 and a * b = 1")]
@@ -77,13 +93,20 @@ public class GivenTest
     [InlineData("a^2 > 4 and a^2 + b^2 = 2")]
     [InlineData("a * b = 1 and not a^2 * b^2 - 2 * a * b + 1 = 0")]
     [InlineData("a^2 - a * b + b^2 = 0 and not b = 0")]
-    [InlineData("a^2 - a * b + b^2 < 0 and not b = 0")]
-    [InlineData("-a^2 + a * b - b^2 > 0")]
     [InlineData("a^2 - 2 * a * b + b^2 + c < 0 and c >= 0")]
-    // The kernel is asked for these. One without x is decided before, when it is read.
-    [InlineData("x^2 + b^2 + c^2 - x * b - b * c - c * x < 0")]
-    [InlineData("x^2 * b^2 - x * b + 1 < 0")]
-    public void Never(string conditions) => Assert.Null(Of(conditions));
+    // For a = b^2/4 it is 1 + b x/2 = 0 and (1 + b x/2)^2 != 0.
+    [InlineData("4 * a = b^2 and not b = 0 and not 1 + b * x + a * x^2 = 0 and b = -2 * a * x")]
+    public void NeverWithTheLastOne(string conditions)
+    {
+        var all = Read(conditions);
+        Assert.Null(Given.Of(all[..^1], new Work(1_000_000))!.And(all[^1]));
+        // This is not used for a claim.
+        Assert.NotNull(Of(conditions));
+    }
+
+    /// <summary>"x = a + 1" is easier to read than "a = x - 1".</summary>
+    [Fact]
+    public void XComesFirstInTheText() => Assert.Equal("x = a + 1 and x > b", Of("a = x - 1 and b < x")!.Text);
 
     /// <summary>Random conditions at many points, compared with what fractions say.</summary>
     [Fact]
@@ -104,7 +127,7 @@ public class GivenTest
             var all = Enumerable.Range(0, random.Next(1, 4)).Select(_ => (Part: parts[random.Next(parts.Length)], Relation: relations[random.Next(relations.Length)])).ToList();
             var text = string.Join(" and ", all.Select(one => $"{one.Part.Text} {one.Relation.Text} 0"));
             var given = Of(text);
-            var ways = given?.Ways();
+            var ways = given?.Ways(false);
             if (ways is not null) solved++;
             foreach (var (a, b, c) in points)
             {

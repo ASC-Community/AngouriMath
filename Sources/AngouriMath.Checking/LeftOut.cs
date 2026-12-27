@@ -15,7 +15,7 @@ namespace AngouriMath.Checking;
 /// <remarks>
 /// There are three parts. The first, by <see cref="RealValues"/>, is about all real numbers at once: a real value that only the engine has is never missed.
 /// The others are about the terms: where f has a value, and F or its derivative has none. The second, by <see cref="Holes"/>, finds such numbers by the equations and inequalities that they satisfy, such as a = b.
-/// The third tries some points. Together they can miss one, such as x = 1/7 for F = x + 0/(2^x - 2^(1/7)) and f = 1.
+/// The third tries some points. Together they can miss one, such as a = -sqrt(2) for F = e^(a x) e^(sqrt(2) x)/(a + sqrt(2)) and f = e^(a x) e^(sqrt(2) x).
 /// The parts of the line are coarse. If an entity can have a value there that only the engine has, all of the part is named.
 /// The claim is right all the same, as it says "for which ... have a value".
 /// </remarks>
@@ -23,7 +23,7 @@ internal static class LeftOut
 {
     private const Sort AnyReal = Sort.InBoth | Sort.OnlyEngine;
 
-    public static List<string> Of(Translation translation, string x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given given, List<Given.Way> ways)
+    public static List<string> Of(Translation translation, string x, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given given, List<Given.Way> ways, List<Given.Way> named, Work work)
     {
         var names = Translation.NamesIn(left.Entity, right.Entity).Where(name => name != x).Order(StringComparer.Ordinal).Prepend(x).ToList();
         var parts = new Dictionary<string, List<string>>();
@@ -47,39 +47,45 @@ internal static class LeftOut
         var holes = new List<Given>();
         Find(left, right);
         if (!isAntiderivative) Find(right, left);
-        if (ways.Select(way => Points(translation, left, right, isAntiderivative, way, holes)).FirstOrDefault(point => point is not null) is { } example) all.Add(example);
+        // That places are missing is said for all cases together.
+        if (!work.TooMuch && ways.Select(way => Points(translation, left, right, isAntiderivative, way, holes)).FirstOrDefault(point => point is not null) is { } example) all.Add(example);
         return all;
 
         // Where one side has no value, and the other can have one.
         void Find((Entity Entity, Term Term, string Name) one, (Entity Entity, Term Term, string Name) other)
         {
-            if (Holes.Of(one.Term, isAntiderivative) is not { } found) { all.Add($"{one.Name} is too long to find where it has no value"); return; }
+            if (work.TooMuch) return;
+            var found = Holes.Of(one.Term, isAntiderivative, work);
             foreach (var (p, signs, onlyDerivative) in found.Take(Holes.Most))
             {
                 // t < 0, and for each factor that it is 0.
-                var open = new[] { new Condition(p, Signs.Negative) }.Concat(Given.Factors(p).Select(factor => new Condition(factor, Signs.Zero)))
+                var open = new[] { new Condition(p, Signs.Negative) }.Concat(Given.Factors(p, work).Select(factor => new Condition(factor, Signs.Zero)))
                     .Where(one => signs.HasFlag(one.Signs) && given.And(one) is { } there && !IsNamed(there) && CanHaveValue(other, there)).ToList();
                 // x < a and x = a
                 if (open is [{ Signs: Signs.Negative }, var zero] && zero.Polynomial.Equals(p)) open = [new(p, Signs.AtMostZero)];
+                // Then the polynomials can be wrong.
+                if (work.TooMuch) return;
                 foreach (var hole in open)
                 {
-                    holes.Add(Given.Of([.. given.Conditions, hole])!);
-                    all.Add($"{Given.Of([hole])!.Text}: {(onlyDerivative ? $"the derivative of {one.Name} by the rules" : one.Name)} has no value");
+                    holes.Add(Given.Of([.. given.Conditions, hole], work)!);
+                    // For a/(b - b) it is always so.
+                    var where = Given.Of([hole], work)!.Text;
+                    all.Add($"{(where == "" ? "" : $"{where}: ")}{(onlyDerivative ? $"the derivative of {one.Name} by the rules" : one.Name)} has no value");
                 }
             }
             if (found.Count > Holes.Most) all.Add($"{one.Name} has more than {Holes.Most} parts that can have no value, and not all of them were looked at");
         }
 
-        // Then all of it is in a part of the line that is left out already.
-        bool IsNamed(Given there) => holes.Exists(hole => hole.Contains(there)) || !regions.Exists(region => CanHold(there, translation, region));
+        // Then all of it is left out already: it is in a hole, in a way that is named, or in a part of the line.
+        bool IsNamed(Given there) => holes.Exists(hole => hole.Contains(there)) || named.Count > 0 && there.Ways(true)?.TrueForAll(way => named.Exists(one => one.Text == way.Text)) == true || !regions.Exists(region => CanHold(there, translation, region));
 
         // It has none if it has a hole that is everywhere there. A value that only the engine has there is in the first part.
         bool CanHaveValue((Entity Entity, Term Term, string Name) side, Given there)
-            => Holes.Of(side.Term, false)?.Any(hole => there.And(new(hole.Polynomial, Signs.All & ~hole.Signs)) is null) != true
-                && there.Ways()?.TrueForAll(way => IsNowhere(way.Put(side.Term))) != true;
+            => !Holes.Of(side.Term, false, work).Any(hole => there.And(new(hole.Polynomial, Signs.All & ~hole.Signs)) is null)
+                && there.Ways(true)?.TrueForAll(way => IsNowhere(way.Put(side.Term))) != true;
 
         // Such as 1/(0 + 0 cos x).
-        static bool IsNowhere(Term term) => HasNoValue(term) || Holes.Of(term, false)?.Any(hole => hole.Polynomial.IsZero && hole.Signs.HasFlag(Signs.Zero)) == true;
+        bool IsNowhere(Term term) => HasNoValue(term) || Holes.Of(term, false, work).Any(hole => hole.Polynomial.IsZero && hole.Signs.HasFlag(Signs.Zero));
     }
 
     /// <summary>Whether the engine can have a real value for an entity where the conditions hold.</summary>
