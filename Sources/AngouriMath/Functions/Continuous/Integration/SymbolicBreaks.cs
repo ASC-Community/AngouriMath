@@ -93,6 +93,8 @@ namespace AngouriMath
             /// </summary>
             private List<Dictionary<Variable, Entity>> ways = withNoneWritten;
             [ConstantField] private static readonly List<Dictionary<Variable, Entity>> withNoneWritten = new() { new() };
+            /// <summary>Whether the case holds at none of the values from the list, or on an equation, so that its samples were sought for it.</summary>
+            private bool isReadAtFewValues;
             private readonly List<Entity> conditions = new();
             private Entity steps = Number.Integer.Zero;
             /// <summary>What the integral diverges to at a pole between the bounds for every value of the parameters.</summary>
@@ -620,6 +622,12 @@ namespace AngouriMath
             };
 
             /// <summary>
+            /// The value for row <paramref name="k"/> of parameter <paramref name="i"/>: the first is of the other sign each row, the
+            /// second each two rows and the third each four, so that a few rows have them of each sign beside each sign of the others.
+            /// </summary>
+            private static Entity OfEachSign(Entity[] pool, int k, int i) => pool[(k / 2 + k * i + 2 * i) % (pool.Length / 2) * 2 + (k >> i) % 2];
+
+            /// <summary>
             /// Two parameters at every pair of the values, for a break that is between the bounds at few of them: that of
             /// <c>1/(a + b cos(x))</c> is between -1 and 1 where <c>-a/b</c> is between <c>cos(1)</c> and 1.
             /// https://github.com/asc-community/AngouriMath/issues/3133
@@ -673,7 +681,7 @@ namespace AngouriMath
             private void BesideTheBorders(Entity from, Entity to, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
                 const int Rows = 6, RowsWithoutOne = 3;
-                ways = withNoneWritten;
+                (ways, isReadAtFewValues) = (withNoneWritten, true);
                 var pool = Pool();
                 var sides = given!.Nodes.OfType<ComparisonSign>().Select(static comparison => comparison.DirectChildren[0] - comparison.DirectChildren[1]).Distinct().ToList();
                 foreach (var parameter in parameters)
@@ -682,7 +690,7 @@ namespace AngouriMath
                     for (var k = 0; k < (parameters.Count == 1 ? 1 : samples.Count > before ? Rows : RowsWithoutOne); k++)
                     {
                         var others = parameters.Where(other => other != parameter).Select((other, i) => (other, i))
-                            .ToDictionary(pair => pair.other, pair => pool[(k * (2 * pair.i + 1) + pair.i * 5) % pool.Length]);
+                            .ToDictionary(pair => pair.other, pair => OfEachSign(pool, k, pair.i));
                         var borders = sides.Select(side => At(side, others).InnerSimplified).Where(side => IsPolynomialIn(parameter, side))
                             .SelectMany(side => EquationSolver.Solve(side, parameter) as Set.FiniteSet ?? Enumerable.Empty<Entity>())
                             .Select(static border => border.Evaled).OfType<Number.Real>().Where(static border => border.IsFinite)
@@ -711,6 +719,7 @@ namespace AngouriMath
             private void MeetTheEquations(Entity from, Entity to, List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
                 const int MostWays = 16;
+                isReadAtFewValues = true;
                 var pool = Pool();
                 var tried = withNoneWritten;
                 ways = samples.Count > 0 ? new(withNoneWritten) : new();
@@ -726,7 +735,7 @@ namespace AngouriMath
                         {
                             var values = new Dictionary<Variable, Entity>();
                             for (var i = 0; i < read.Count; i++)
-                                values[read[i]] = pool[(k * (2 * i + 1) + i * 5) % pool.Length];
+                                values[read[i]] = OfEachSign(pool, k, i);
                             if (Sample(values, way, from, to) is { } sample)
                                 // Those of one way among those of the others, as the first few are read further.
                                 samples.Insert(System.Math.Min(samples.Count, (samples.Count - before) * (ways.Count + 1) + ways.Count), sample);
@@ -1012,6 +1021,9 @@ namespace AngouriMath
                                 : (from + to) / 2;
                             var others = OthersThan(parameter, values, way);
                             var equation = At(At(at - middle, way), others).InnerSimplified;
+                            // sqrt(a^2 - 4 b) is 0 where a = sqrt(4 b), and the solver took seconds to say so.
+                            if (way.Count > 0)
+                                equation = WithItsZeroRadicandsTaken(equation);
                             if (!equation.ContainsNode(parameter) || EquationSolver.Solve(equation, parameter) is not Set.FiniteSet solutions)
                                 continue;
                             foreach (var solution in solutions)
@@ -1068,7 +1080,12 @@ namespace AngouriMath
                     numericPoles.Add((at, number));
                     return true;
                 }
-                if (NotBetween(zero, at, from, to, real, start, finish) is not { } apart)
+                // Real at the few samples of such a case is not real for all of it: sqrt(-c/b), where a x^4 + b x^2 + c is zero for a = 0.
+                // The case itself says that of sqrt(n^2 - 4 m), where 4 m = n^2 and where 4 m < n^2.
+                var canBeNotReal = isReadAtFewValues && WhereReal(at)?.Nodes.OfType<ComparisonSign>().Select(static sign => sign.DirectChildren[0] - sign.DirectChildren[1])
+                    .Any(side => samples.Any(sample => !IsSmall(At(side, sample.Values).Evaled)) && !given!.Nodes.OfType<ComparisonSign>()
+                        .Any(sign => WithoutConditions((side / (sign.DirectChildren[0] - sign.DirectChildren[1])).Simplify()) is Number.Real)) == true;
+                if (NotBetween(zero, at, from, to, real && !canBeNotReal, start, finish) is not { } apart)
                     return false;
                 // Where a coefficient the root is written over is 0 the root is another, or there is none, so that part of its
                 // condition is asked for as it is. Where another part fails the root is none.

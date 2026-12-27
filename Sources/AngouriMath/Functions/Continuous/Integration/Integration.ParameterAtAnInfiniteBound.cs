@@ -87,6 +87,12 @@ namespace AngouriMath
                         return homogeneous;
                     cases.Add((@case, valued, agrees, undefined));
                 }
+                // One that is undefined wherever it is tried is left out of doubt by the others where they are right as they are, and not
+                // where one is on its condition alone: NaN, of +oo/+oo, is no integral of 1/(a x^2 + b x + c) over [0, +oo) for 4 a c < b^2.
+                // https://github.com/asc-community/AngouriMath/issues/3241
+                if (cases.FirstOrDefault(IsRightOnItsConditionAlone) is { Case: { } conditioned }
+                    && cases.Any(other => other.Case != conditioned && known.IsUndefined(other.Valued.Expression, other.Valued.Predicate) is true))
+                    return null;
                 if (cases.All(@case => @case.Agrees))
                     return value;
                 var again = new List<Providedf>();
@@ -103,6 +109,11 @@ namespace AngouriMath
                         return null;
                 }
                 return new Piecewise(again);
+
+                bool IsRightOnItsConditionAlone((Providedf Case, Providedf Valued, bool Agrees, bool UndefinedAtMost) one)
+                    => (one.Agrees || one.UndefinedAtMost) && one.Valued.Expression is Providedf(var unconditioned, _)
+                        && !known.Compared(unconditioned, one.Valued.Predicate, out _, out _)
+                        && WhereNothingBreaks(one.Case.Expression, x, from, to, one.Case.Predicate, known) is null;
             }
         }
 
@@ -212,7 +223,9 @@ namespace AngouriMath
                 if (cancels && !bare.IsNaN && !HoldsAnInfinity(bare) || !Compared(simplified, condition, out _, out var undefinedSimplified))
                     return false;
                 undefinedAtMost = undefined + undefinedSimplified > 0;
-                return !undefinedAtMost && (agreed > 0 || !simplified.IsNaN && IsUndefined(value, condition) is not true);
+                // Seen nowhere, it is asked without its condition, under which the infinities in it are not taken together.
+                return !undefinedAtMost && (agreed > 0 || !simplified.IsNaN && IsUndefined(value, condition) is not true
+                    && !(value is Providedf(var unconditioned, _) && unconditioned.Simplify().IsNaN));
             }
 
             /// <summary>

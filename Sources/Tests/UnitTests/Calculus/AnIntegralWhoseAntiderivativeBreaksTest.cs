@@ -274,8 +274,34 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1 / (a x^2 + b x + c)", "0", "1", "a = 0, b = 2, c = 1", 0.549306144334054846)]
         [InlineData("1 / (x^2 + n x + m)", "a", "b", "n = -1, m = 1/4, a = 0, b = 1", null)]
         [InlineData("1 / (x^2 + n x + m)", "a", "b", "n = -1, m = 1/4, a = 1, b = 2", 4d / 3)]
+        // The root there is real for letters of two signs, sqrt(-c/b), and not real for the rest, where it is no pole.
+        [InlineData("x / (a x^4 + b x^2 + c)", "0", "1", "a = 0, b = 1, c = 1", 0.346573590279972655)]
+        [InlineData("x / (a x^4 + b x^2 + c)", "0", "1", "a = 0, b = 4, c = -1", null)]
+        [InlineData("x / (a x^4 + b x^2 + c)", "0", "1", "a = 1, b = 2, c = 1", 0.25)]
+        [InlineData("x / (a x^4 + b x^2 + c)", "0", "1", "a = 4, b = -4, c = 1", null)]
+        [InlineData("x^3 / (a x^4 + b x^2 + c)", "0", "1", "a = 0, b = 2, c = 1", 0.112673463916486289)]
+        [InlineData("1 / (a e^(2 x) + b e^x + c)", "0", "1", "a = 0, b = 1, c = 1", 0.379885493041722475)]
+        [InlineData("1 / (a e^(2 x) + b e^x + c)", "0", "1", "a = 0, b = 1, c = -2", null)]
         public void Issue3241_APoleInTheCaseOfAnEquationIsSeen(string integrand, string from, string to, string at, double? expected)
             => HasTheValueAt(at, expected, Integral(integrand, from, to));
+
+        // Up to an infinite bound the case beside that of the equation came to +oo/+oo, and had no value where the integral has one.
+        // Unevaluated, it is found at the numbers. https://github.com/asc-community/AngouriMath/issues/3241
+        [Theory]
+        [InlineData("1 / (a x^2 + b x + c)", "0", "+oo", "a = 1, b = 3, c = 2", 0.693147180559945309)]
+        [InlineData("1 / (a x^2 + b x + c)", "0", "+oo", "a = 1, b = 2, c = 1", 1d)]
+        [InlineData("1 / ((a x + b) (c x + k))", "1", "+oo", "a = 1, b = 1, c = 1, k = 2", 0.405465108108164382)]
+        [InlineData("1 / (e^(2 x) + a e^x + b)", "1", "+oo", "a = 3, b = 2", 0.0375393305521972895)]
+        [InlineData("1 / ((x + a)^2 + b)", "-oo", "0", "a = -3, b = -2", 0.361950011449990574)]
+        [InlineData("1 / ((x + a)^2 + b)", "-oo", "0", "a = -1, b = 0", 1d)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = 1, c = 1", 0.604599788078072616)]
+        public void Issue3241_ACaseWithoutAValueIsNotTheIntegral(string integrand, string from, string to, string at, double expected)
+        {
+            var integral = Integral(integrand, from, to);
+            foreach (var letter in at.Split(','))
+                integral = integral.Substitute(letter.Split('=')[0].Trim(), letter.Split('=')[1].Trim());
+            IsNear(expected, integral.InnerSimplified);
+        }
 
         private static void HasTheValueAt(string at, double? expected, Entity integral)
         {

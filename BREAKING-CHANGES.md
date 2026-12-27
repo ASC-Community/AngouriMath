@@ -45,9 +45,9 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 ### A definite integral with letters has no value across a pole in the case of an equation between them
 
 **Silent.** The integral of `1/(x^2 + n x + m)` is written in cases, and one of them is the equation `4 m = n^2`, where the
-quadratic is a square. The poles between the bounds are looked for at values of the letters. No value tried met the equation, so
-no pole was found, and that case had its value whatever the letters are. The equation is solved for a letter now, and the case is
-provided that the pole is not between the bounds. The same holds for the case `a = 0` of `1/(a x^2 + b x + c)`, and for the other
+quadratic is a square. The poles between the bounds are looked for at values of the letters. None of them, or too few, met the
+equation, so no pole was found, and that case had its value whatever the letters are. The equation is solved for a letter now, and
+the case is provided that the pole is not between the bounds. The same holds for the case `a = 0` of `1/(a x^2 + b x + c)`, and for the other
 integrals with such a case.
 
 | Input | At | Was (2.11.5) | Now |
