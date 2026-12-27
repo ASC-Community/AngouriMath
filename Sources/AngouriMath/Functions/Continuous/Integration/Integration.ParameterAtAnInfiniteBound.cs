@@ -74,10 +74,15 @@ namespace AngouriMath
                 var twice = IsAnInfinity(from) && IsAnInfinity(to);
                 if (antiderivative is not Piecewise pieces || value is not Piecewise values || pieces.Cases.Count() != values.Cases.Count()
                     || pieces.Cases.Any(@case => @case.Predicate.ContainsNode(x)))
-                    return known.Agree(value, Boolean.True, twice, out var undefinedAtMost) ? value
+                {
+                    // Compared where its own condition holds: elsewhere a pole is between the bounds, and the limits asked for there are lost.
+                    var (unconditioned, own) = value is Providedf(var body, var condition) ? (body, condition) : (value, Boolean.True);
+                    return known.Agree(unconditioned, own, twice, out var undefinedAtMost) ? value
                         : ThroughItsHomogeneity(expr, x, from, to, parameters)
+                            ?? (WithItsLimits(antiderivative, value, Boolean.True) is { } limited && !ReferenceEquals(limited, value) ? limited : null)
                             ?? WhereNothingBreaks(antiderivative, x, from, to, Boolean.True, known)
                             ?? (undefinedAtMost ? value : null);
+                }
                 var cases = new List<(Providedf Case, Providedf Valued, bool Agrees, bool UndefinedAtMost)>();
                 foreach (var (@case, valued) in pieces.Cases.Zip(values.Cases, (@case, valued) => (@case, valued)))
                 {
@@ -85,16 +90,12 @@ namespace AngouriMath
                     // Asked at the first that does not, before the integral is taken at the parameters of the others.
                     if (!agrees && cases.All(before => before.Agrees) && ThroughItsHomogeneity(expr, x, from, to, parameters) is { } homogeneous)
                         return homogeneous;
-                    cases.Add((@case, valued, agrees, undefined));
+                    if (WithItsLimits(@case.Expression, valued.Expression, @case.Predicate) is not { } limited)
+                        return null;
+                    cases.Add(ReferenceEquals(limited, valued.Expression) ? (@case, valued, agrees, undefined) : (@case, new Providedf(limited, valued.Predicate), true, false));
                 }
-                // One that is undefined wherever it is tried is left out of doubt by the others where they are right as they are, and not
-                // where one is on its condition alone: NaN, of +oo/+oo, is no integral of 1/(a x^2 + b x + c) over [0, +oo) for 4 a c < b^2.
-                // https://github.com/asc-community/AngouriMath/issues/3241
-                if (cases.FirstOrDefault(IsRightOnItsConditionAlone) is { Case: { } conditioned }
-                    && cases.Any(other => other.Case != conditioned && known.IsUndefined(other.Valued.Expression, other.Valued.Predicate) is true))
-                    return null;
                 if (cases.All(@case => @case.Agrees))
-                    return value;
+                    return new Piecewise(cases.Select(@case => @case.Valued));
                 var again = new List<Providedf>();
                 foreach (var (@case, valued, agrees, undefinedAtMost) in cases)
                 {
@@ -102,18 +103,38 @@ namespace AngouriMath
                         again.Add(valued);
                     else if (WhereNothingBreaks(@case.Expression, x, from, to, @case.Predicate, known) is { } settledCase)
                         again.Add(new Providedf(settledCase, @case.Predicate));
-                    // A case that is undefined wherever it is tried claims nothing, and is not a reason to leave the others unanswered.
-                    else if (undefinedAtMost || known.IsUndefined(valued.Expression, valued.Predicate) is not false && cases.Any(other => other.Agrees))
+                    // A case that is undefined wherever it is tried claims nothing, and is not a reason to leave the others unanswered, but where
+                    // the integral has a value: NaN, of +oo/+oo, is none of 1/(a x^2 + b x + c) over [0, +oo) for 4 a c < b^2.
+                    // https://github.com/asc-community/AngouriMath/issues/3241
+                    else if (undefinedAtMost || known.IsUndefined(valued.Expression, valued.Predicate) is not false && cases.Any(other => other.Agrees)
+                        && !known.AnyIsFinite(valued.Predicate))
                         again.Add(valued);
                     else
                         return null;
                 }
                 return new Piecewise(again);
 
-                bool IsRightOnItsConditionAlone((Providedf Case, Providedf Valued, bool Agrees, bool UndefinedAtMost) one)
-                    => (one.Agrees || one.UndefinedAtMost) && one.Valued.Expression is Providedf(var unconditioned, _)
-                        && !known.Compared(unconditioned, one.Valued.Predicate, out _, out _)
-                        && WhereNothingBreaks(one.Case.Expression, x, from, to, one.Case.Predicate, known) is null;
+                // A case that is undefined wherever it holds, as +oo/+oo is, with the limits at the bounds in place of what is there: its
+                // conditions keep the poles from between them. Null where it is seen at others of the values alone and has none.
+                // https://github.com/asc-community/AngouriMath/issues/3244
+                Entity? WithItsLimits(Entity ofTheCase, Entity substituted, Entity predicate)
+                {
+                    var (unconditioned, where) = (substituted, predicate);
+                    while (unconditioned is Providedf(var body, var condition))
+                        (unconditioned, where) = (body, where & condition);
+                    if (unconditioned.InnerSimplified is Number { IsNaN: false } || !HoldsAnInfinity(unconditioned))
+                        return substituted;
+                    var there = known.WhereItHolds(where, predicate);
+                    // On an equation, that of -2/(a + 2 +oo) + 2/(a + 2 t) is +oo/+oo only once it is over one denominator.
+                    if (!there.AnyIsFinite(where) || !predicate.Nodes.Any(node => node is Equalsf) && there.IsUndefined(unconditioned, where) is not true
+                            && there.IsUndefined(unconditioned.Simplify(), where) is not true)
+                        return substituted;
+                    if (ofTheCase.Nodes.Take(MostNodes).Count() < MostNodes && LimitWithin(ofTheCase, x, to, from, FewLimits) is { } atTheTop && LimitWithin(ofTheCase, x, from, to, FewLimits) is { } atTheBottom
+                        && (InOneDirection(atTheTop, -atTheBottom) ?? atTheTop - atTheBottom).InnerSimplified is var limited
+                        && there.IsUndefined(limited, predicate) is not true && there.Compared(limited, where, out var agreed, out _) && agreed > 0)
+                        return substituted.Substitute(unconditioned, limited);
+                    return ReferenceEquals(there, known) ? substituted : null;
+                }
             }
         }
 
@@ -123,7 +144,8 @@ namespace AngouriMath
         /// </summary>
         private static bool TheirInfinitiesCancel(Entity one, Entity other)
         {
-            if (one.Evaled is Number || other.Evaled is Number || !HoldsAnInfinity(one) || !HoldsAnInfinity(other))
+            // The value of an arctangent is finite where its argument is not.
+            if (one.Evaled is Number || other.Evaled is Number || new[] { one, other }.Any(half => !HoldsAnInfinity(half.Replace(node => node is Arctanf ? Integer.Zero : node))))
                 return false;
             var sum = (one + other).Simplify();
             return !sum.IsNaN && !HoldsAnInfinity(sum is Providedf(var inner, _) ? inner : sum);
@@ -159,6 +181,13 @@ namespace AngouriMath
             /// </summary>
             private const int UndecidedValues = 2;
             private readonly Dictionary<int, Number.Complex?> taken = new();
+            /// <summary>One of them in the others, where a case holds on that alone.</summary>
+            private (Variable Parameter, Entity InTheOthers)? written;
+            /// <summary>
+            /// How far on the value of each parameter after the first is. Beyond 2 the values are no whole ones, at which a pole is at a bound
+            /// more often, and beyond 8 those of one parameter are four times as large.
+            /// </summary>
+            private int shift;
 
             internal ValuesOfAParameter(Entity antiderivative, Variable x, Entity from, Entity to, IReadOnlyList<Variable> parameters)
                 => (this.antiderivative, this.x, this.from, this.to, this.parameters) = (antiderivative, x, from, to, parameters);
@@ -166,8 +195,13 @@ namespace AngouriMath
             // The parameters take values of different indices, so that no two are equal.
             private Entity At(Entity entity, int index)
             {
+                if (written is var (parameter, inTheOthers))
+                    entity = entity.Substitute(parameter, inTheOthers);
                 for (var i = 0; i < parameters.Count; i++)
-                    entity = entity.Substitute(parameters[i], Tried[(index + i * (index % 3 + 1)) % Tried.Length]);
+                {
+                    var tried = Tried[(index + i * (index % 3 + 1 + shift)) % Tried.Length];
+                    entity = entity.Substitute(parameters[i], shift <= 2 ? tried : (tried + Number.Rational.Create(1, 3)) * (shift > 8 && i == shift % parameters.Count ? 4 : 1));
+                }
                 return entity;
             }
 
@@ -262,6 +296,49 @@ namespace AngouriMath
                 var where = Enumerable.Range(0, Tried.Length).Where(index => At(condition, index).Evaled is Boolean holds && (bool)holds).ToList();
                 return where.Count == 0 ? null : where.All(index => At(value, index).Evaled.IsNaN);
             }
+
+            /// <summary>
+            /// These, or, where <paramref name="condition"/> holds at none of them with a finite integral, others where it does: at last with one
+            /// parameter written in the others as an equation in <paramref name="predicate"/> says.
+            /// </summary>
+            internal ValuesOfAParameter WhereItHolds(Entity condition, Entity predicate)
+            {
+                return Others().FirstOrDefault(others => others.AnyIsFinite(condition)) ?? this;
+
+                IEnumerable<ValuesOfAParameter> Others()
+                {
+                    yield return this;
+                    // Not found at these, it is not looked for at more, which takes as long again.
+                    if (taken.Count(value => value.Value is null) == UndecidedValues)
+                        yield break;
+                    // No further where the condition holds at enough of them, as where the integral diverges at each.
+                    var held = HeldAt(condition);
+                    for (var further = parameters.Count > 1 ? 1 : 9; further <= 16 && held < EnoughValues; further++)
+                    {
+                        var others = new ValuesOfAParameter(antiderivative, x, from, to, parameters) { shift = further };
+                        yield return others;
+                        held += others.HeldAt(condition);
+                    }
+                    foreach (var equality in predicate.Nodes.OfType<Equalsf>())
+                        foreach (var parameter in parameters)
+                            if (equality.ContainsNode(parameter) && TreeAnalyzer.TryGetPolynomial(equality.Left - equality.Right, parameter, out _)
+                                && EquationSolver.Solve(equality.Left - equality.Right, parameter) is Set.FiniteSet solutions)
+                                foreach (var solution in solutions)
+                                {
+                                    if (held >= EnoughValues)
+                                        yield break;
+                                    var others = new ValuesOfAParameter(antiderivative, x, from, to, parameters) { written = (parameter, solution) };
+                                    yield return others;
+                                    held += others.HeldAt(condition);
+                                }
+                }
+            }
+
+            private int HeldAt(Entity condition) => Enumerable.Range(0, Tried.Length).Count(index => At(condition, index).Evaled is Boolean holds && (bool)holds);
+
+            /// <summary>Whether the integral is finite at one of the values where <paramref name="condition"/> holds.</summary>
+            internal bool AnyIsFinite(Entity condition)
+                => Enumerable.Range(0, Tried.Length).Where(index => At(condition, index).Evaled is Boolean holds && (bool)holds).Take(EnoughValues).Any(index => Taken(index) is { IsFinite: true });
 
             /// <summary>Whether the integral is found at one of the values where <paramref name="condition"/> holds.</summary>
             internal bool AnyIsFound(Entity condition)
@@ -415,14 +492,19 @@ namespace AngouriMath
                 : null;
         }
 
+        /// <summary>The most limits a case that is undefined is taken to its limit in, so that one that is not decided costs little.</summary>
+        private const int FewLimits = 10;
+        /// <summary>One of this size or over it, as of a cubic with a parameter, is not taken to its limit: that costs gigabytes and is not decided.</summary>
+        private const int MostNodes = 200;
+
         /// <summary>
         /// The limit of <paramref name="antiderivative"/> at <paramref name="bound"/> from inside the range, or
         /// <see langword="null"/> where it is not decided or holds an infinity a parameter decides the sign of.
         /// </summary>
-        private static Entity? LimitWithin(Entity antiderivative, Variable x, Entity bound, Entity otherBound)
+        private static Entity? LimitWithin(Entity antiderivative, Variable x, Entity bound, Entity otherBound, int limits = LimitsAtABound)
         {
             var limit = IsAnInfinity(bound)
-                ? LimitAtTheBound(antiderivative, x, bound, ((Number.Real)bound.Evaled).EDecimal.IsPositiveInfinity() ? ApproachFrom.Left : ApproachFrom.Right)
+                ? LimitAtTheBound(antiderivative, x, bound, ((Number.Real)bound.Evaled).EDecimal.IsPositiveInfinity() ? ApproachFrom.Left : ApproachFrom.Right, limits: limits)
                 : AtTheBound(antiderivative, x, bound, otherBound, continuousInside: false)?.InnerSimplified;
             return limit is null || limit.IsNaN || limit.Nodes.Any(node => node is Limitf) || limit is not Number && HoldsAnInfinity(limit) ? null : limit;
         }

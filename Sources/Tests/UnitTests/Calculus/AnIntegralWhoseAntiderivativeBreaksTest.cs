@@ -303,6 +303,30 @@ namespace AngouriMath.Tests.Calculus
             IsNear(expected, integral.InnerSimplified);
         }
 
+        // Each case is taken to its limit at an infinite bound where the bound written into it is +oo/+oo, which was the case's
+        // value although the integral has one. https://github.com/asc-community/AngouriMath/issues/3244
+        [Theory]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = 3, c = 2", 0.405465108108164382)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = 2, c = 1", 0.5)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = 1, c = 1", 0.604599788078072616)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = -4, c = 3", null)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = -4, c = 4", null)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 0, b = 1, c = 1", null)]
+        [InlineData("1 / (x^2 + a x + b)", "1", "+oo", "a = 3, b = 2", 0.405465108108164382)]
+        [InlineData("1 / (x^2 + a x + b)", "-oo", "-1", "a = -3, b = 2", 0.405465108108164382)]
+        [InlineData("1 / (x^2 + a x + b)", "-oo", "-1", "a = -2, b = 1", 0.5)]
+        [InlineData("1 / (a x^2 + 3 x + 2)", "1", "+oo", "a = 1", 0.405465108108164382)]
+        [InlineData("1 / (x^2 + a x + b)", "-oo", "+oo", "a = 3, b = 2", null)]
+        [InlineData("1 / ((x + a) sqrt(x + b))", "0", "+oo", "a = 1, b = 2", 1.76274717403908605)]
+        [InlineData("1 / ((x + a) sqrt(x + b))", "0", "+oo", "a = 5, b = 1", 1.10714871779409050)]
+        [InlineData("1 / (a x^2 + b x + c)", "-oo", "0", "a = 3, b = -15, c = 12", 0.15403270679109895765)]
+        [InlineData("1 / (x^2 + 4 x + a)", "-oo", "t", "a = 3, t = -11", 0.11157177565710487788)]
+        [InlineData("1 / (x^2 + a x + b)", "t", "+oo", "a = 4, b = 4, t = 7", 0.11111111111111111111)]
+        [InlineData("x / (x^4 + a x^2 + b)", "t", "+oo", "a = 8, b = 16, t = 2/3", 0.1125)]
+        [InlineData("e^x / (e^(2x) + a e^x + b)", "-oo", "+oo", "a = 11/5, b = 24/25", 0.98082925301172623686)]
+        public void Issue3244_ACaseHasItsLimitAtAnInfiniteBound(string integrand, string from, string to, string at, double? expected)
+            => HasTheValueAt(at, expected, Integral(integrand, from, to));
+
         private static void HasTheValueAt(string at, double? expected, Entity integral)
         {
             Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
