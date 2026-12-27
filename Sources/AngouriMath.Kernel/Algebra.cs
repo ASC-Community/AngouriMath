@@ -122,6 +122,7 @@ internal sealed class Algebra
     /// Take such an x. Then each part of the two terms has a value too. So for each part sqrt(a), a is at least 0, and for each part ln a, it is above 0.
     /// Let b and c be two of these numbers, or 1, and let a = k b c for a number k.
     /// If k is above 0, then a is at least 0, and sqrt(a) = sqrt(k) sqrt(b) sqrt(c): neither side is below 0, and their squares are equal. All of them may be 0.
+    /// The same holds for more than two of them, see <see cref="AsLongerProduct"/>.
     /// This a need not be one of these numbers itself. So the rule also holds for a root that only the rules wrote down, such as the one of cos(arctan x).
     /// For the numbers above 0, see <see cref="IsAbove0"/>.
     /// Only the two terms of the claim are searched for b and c. For what the rules write down, nobody has said that it has a value.
@@ -153,15 +154,28 @@ internal sealed class Algebra
             IsAtLeast0(Read(a), Read(Term.Sqrt(a)));
             if (found.Exists(part => part is Term.SquareRoot)) IsAtLeast0(Read(1 / (a * a)), Read(1 / a));
         }
-        // The roots in the claim come first. If the work for this is used up, the others stay as they are.
-        for (var letter = 'a'; letter < 'a' + letters.Count; letter++)
-            if (letters[letter - 'a'] is (Term.SquareRoot, { } a) && AsProduct(a, letter) is var (k, root) && k.Sign > 0 && Read(Term.Sqrt(k)) is { } rootOfK && Times(rootOfK, root) is { } simpler)
-                rootsWithSimplerForm[letter] = simpler;
-        // What was read before that is right too, but without these simpler forms. So ln(1 + |x|) can be the letter ln(1 + x) from here on.
-        known.Clear();
-        knownLogarithms.Clear();
-        functions.Clear();
-        return Read(term) is { } fraction && IsZero(fraction) && !TooMuch;
+        SimplifyRoots(AsProduct);
+        // Longer products are looked for only if the claim is not shown without them. So all that is shown without them stays so.
+        return IsShown() || SimplifyRoots(AsLongerProduct) && IsShown();
+
+        // The roots in the claim come first. If the work for this is used up, the others stay as they are. False if none got a simpler form.
+        bool SimplifyRoots(Func<Fraction, char, (Rational K, Fraction Root)?> find)
+        {
+            var before = rootsWithSimplerForm.Count;
+            for (var letter = 'a'; letter < 'a' + letters.Count; letter++)
+                if (letters[letter - 'a'] is (Term.SquareRoot, { } a) && !rootsWithSimplerForm.ContainsKey(letter) && find(a, letter) is var (k, root) && k.Sign > 0 && Read(Term.Sqrt(k)) is { } rootOfK && Times(rootOfK, root) is { } simpler)
+                    rootsWithSimplerForm[letter] = simpler;
+            return rootsWithSimplerForm.Count > before;
+        }
+
+        bool IsShown()
+        {
+            // What was read before that is right too, but without these simpler forms. So ln(1 + |x|) can be the letter ln(1 + x) from here on.
+            known.Clear();
+            knownLogarithms.Clear();
+            functions.Clear();
+            return Read(term) is { } fraction && IsZero(fraction) && !TooMuch;
+        }
     }
 
     // The parts of a part come first, as in Read.
@@ -239,16 +253,60 @@ internal sealed class Algebra
 
     // k and sqrt(b) sqrt(c), if this shows that a = k b c. For a/(b c) = p/q that is p = k q: all that was taken out is the same in a and in b c, so a = k b c also where b c is 0. Here k is a number, and b and c are from the list.
     // This ends after a quarter of the work. The rest is left for the claim, as a root without its simpler form is right too.
-    // If rootOfA is the letter for the root of a, that is not used for b and c. Neither is a root that has a simpler form. So no root is written with itself in the end.
-    private (Rational K, Fraction Root)? AsProduct(Fraction a, char? rootOfA = null)
+    private (Rational K, Fraction Root)? AsProduct(Fraction a, char rootOfA)
     {
-        var others = atLeast0.FindAll(other => !other.Root.Factors.Any(factor => factor.Polynomial.Keys.Any(product => product.Any(letter => letter == rootOfA || rootsWithSimplerForm.ContainsKey(letter)))));
+        var others = OtherRoots(rootOfA);
         for (var i = 0; i < others.Count; i++)
             for (var j = i; j < others.Count && work < MostWork / 4; j++)
                 // The degrees are compared first, as that takes little work.
                 if (Degree(a) == Degree(others[i].A) + Degree(others[j].A) && Times(others[i].A, others[j].A) is { } product && Over(a, product) is { } ratio && Polynomial(ratio, 1) is { } p && Polynomial(ratio, -1) is { } q && Ratio(p, q) is { } k && Times(others[i].Root, others[j].Root) is { } root)
                     return (k, root);
         return null;
+    }
+
+    // The list for the root of a. If rootOfA is the letter for that, it is not used for b and c. Neither is a root that has a simpler form. So no root is written with itself in the end.
+    private List<(Fraction A, Fraction Root)> OtherRoots(char rootOfA)
+        => atLeast0.FindAll(other => !other.Root.Factors.Any(factor => factor.Polynomial.Keys.Any(product => product.Any(letter => letter == rootOfA || rootsWithSimplerForm.ContainsKey(letter)))));
+
+    /// <summary>The same, if a is a product of more than two of these numbers, or of their whole powers.</summary>
+    /// <remarks>
+    /// Theorem. Let b, c, ... be numbers that are at least 0, and m, n, ... whole numbers. Where m is below 0, let b be other than 0, and the same for c and n, and so on.
+    /// If a = k b^m c^n ... for a number k above 0, then sqrt(a) = sqrt(k) sqrt(b)^m sqrt(c)^n ...: neither side is below 0, and their squares are equal.
+    /// Here b can be a number from the list; e^u for any u, with the root e^(u/2); and p^4 for any p, with the root p^2.
+    /// If m is below 0, each factor of b is a factor of the denominator of a or of b. So it is not 0, and neither is b.
+    /// </remarks>
+    private (Rational K, Fraction Root)? AsLongerProduct(Fraction radicand, char rootOfA)
+    {
+        if (work > MostWork / 4 || Reduced(radicand) is not { } a) return null;
+        if (Find(a, new(1, [])) is { } found) return found;
+        // Without each e^u and p^4, only powers from 0 to 3 are left: a^2/b^2 is a^2 b^2/b^4. That is found if only a b is known to be at least 0.
+        var (left, root) = (a, new Fraction(1, []));
+        foreach (var (polynomial, power) in a.Factors)
+            if (polynomial.Count == 1 && polynomial.Keys.First() is [>= FirstPower and < FirstAngle] letter
+                ? Times(new Rational(1, 2), exponents[letter[0] - FirstPower]) is not { } half || Exp(half) is not { } e || !TakeOut(Product(letter, 1), e, power, ref left, ref root)
+                : !TakeOut(new(1, [(polynomial, 4)]), new(1, [(polynomial, 2)]), power >> 2, ref left, ref root)) return null;
+        return root.Factors.Length > 0 ? Find(left, root) : null;
+
+        // Each b from the list is taken out as often as it is there. What is left has to be a product as above.
+        (Rational, Fraction)? Find(Fraction left, Fraction root)
+        {
+            foreach (var (b, rootOfB) in OtherRoots(rootOfA))
+            {
+                // For b = u/v it is 2 in u^3/v^2, -1 in v/u and 0 in u v. A number has no factors, and is not taken out.
+                var times = b.Factors.Select(factor => PowerIn(left, factor.Polynomial) / factor.Power).DefaultIfEmpty().ToArray();
+                if (!TakeOut(b, rootOfB, times.All(n => n > 0) ? times.Min() : times.All(n => n < 0) ? times.Max() : 0, ref left, ref root)) return null;
+            }
+            return AsProduct(left, rootOfA) is var (k, last) && Times(root, last) is { } all ? (k, all) : null;
+        }
+
+        // Writes left root^2 = (left/b^n) (root rootOfB^n)^2.
+        bool TakeOut(Fraction b, Fraction rootOfB, int n, ref Fraction left, ref Fraction root)
+        {
+            if (n == 0) return true;
+            if (ToThe(b, -n) is not { } inverse || Times(left, inverse) is not { } rest || ToThe(rootOfB, n) is not { } power || Times(root, power) is not { } more) return false;
+            (left, root) = (rest, more);
+            return true;
+        }
     }
 
     // For a polynomial it is the most letters that a product in it has, without powers of e, sines and cosines. The degree of x y is that of x and that of y together.

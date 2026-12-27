@@ -45,8 +45,8 @@ public class DefiniteIntegralTest
         """{"status":"refuted","reason":"f has no integral, also no improper one, as |f| is at least k/|x - 0| near x = 0 for some k > 0, wherever f has a value","claim":"the integral of 1/(x*x) from -1 to 1 is -2. It is meant as an improper integral where f has no value. Near x = 0 no value is shown"}""")]
     [InlineData("""{"integral_of": "x", "from": "0", "to": "1", "is": "1/2", "antiderivative": "x^2"}""",
         """{"status":"unknown","reason":"F' = f is false for the antiderivative F that was given: for x = 2 F' is larger","claim":"the integral of x from 0 to 1 is 1/2"}""")]
-    [InlineData("""{"integral_of": "sqrt((e^x)^2)", "from": "0", "to": "1", "is": "e - 1", "antiderivative": "e^x"}""",
-        """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given: no x was found for which they differ, and it is not proved that there is none","claim":"the integral of sqrt(exp(2*x)) from 0 to 1 is exp(1) - 1"}""")]
+    [InlineData("""{"integral_of": "sqrt((e^x+1)^2)", "from": "0", "to": "1", "is": "e", "antiderivative": "e^x+x"}""",
+        """{"status":"unknown","reason":"F' = f is not proved for the antiderivative F that was given: no x was found for which they differ, and it is not proved that there is none","claim":"the integral of sqrt((exp(x) + 1)*(exp(x) + 1)) from 0 to 1 is exp(1)"}""")]
     [InlineData("""{"integral_of": "x^(1/3)", "from": "1", "to": "8", "is": "0"}""",
         """{"status":"refuted","reason":"the integral is larger, by the bounds of f","claim":"the integral of exp(1/3*ln(x)) from 1 to 8 is 0. Here a^b is exp(b*ln(a)) where b is not a whole number that is written out, so a has to be above 0"}""")]
     [InlineData("""{"integral_of": "0", "from": "ln(-1)", "to": "1", "is": "0", "antiderivative": "7"}""",

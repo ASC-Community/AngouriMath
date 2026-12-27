@@ -219,8 +219,7 @@ public class SignsFromValuesTest
     // ---- true, but not shown
 
     [Theory]
-    [InlineData("sqrt(x^4)", "x^2")]
-    [InlineData("sqrt(x^3)", "x*sqrt(x)")]
+    [InlineData("sqrt((x^2 + 1)^2)", "x^2 + 1")]
     [InlineData("sqrt(x^2) + ln(x - 5)", "x + ln(x - 5)")]
     [InlineData("e^(3ln(x^2)/2)", "x^2*abs(x)")]
     [InlineData("ln(x^2 - 1)", "ln(x + 1) + ln(x - 1)")]
