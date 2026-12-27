@@ -50,7 +50,8 @@ public static partial class AnswerCheck
         // An x in one of the ends is another one than the x of f. And r in a sum over the roots r of a polynomial is none of these.
         if (new[] { from, to, value }.SelectMany(e => e.FreeVariables).Concat(f.FreeVariables.Where(v => v.Name != x.Name)).Where(v => v is not Constant).Select(v => v.Name).ToHashSet() is { Count: > 0 } names)
         {
-            if (names.Contains(x.Name))
+            var isRenamed = names.Contains(x.Name);
+            if (isRenamed)
             {
                 var other = Enumerable.Range(0, int.MaxValue).Select(k => k == 0 ? "t" : $"t_{k}").First(name => !names.Contains(name) && !Translation.NamesIn(f, F ?? 0).Contains(name));
                 if (Translation.With(f, x.Name, MathS.Var(other)) is not { } renamed || F is not null && Translation.With(F, x.Name, MathS.Var(other)) is null) return NotChecked("it is too long");
@@ -58,7 +59,7 @@ public static partial class AnswerCheck
             }
             Translation New() => new(x.Name, f, from, to, value);
             if (Translation.PartsOf(value).Any(part => part is Integralf)) return NotChecked("the answer is still an integral");
-            return InLetters(new IntegralsWithLetters(f, x, from, to, value, F, New).Check(), New());
+            return InLetters(new IntegralsWithLetters(f, x, from, to, value, F, New).Check(), New(), isRenamed ? x.Name : "");
         }
         return CheckWithoutLetters(f, x, from, to, value, F);
     }

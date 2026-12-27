@@ -82,11 +82,21 @@ public class IntegralsWithLettersTest
     [InlineData("1/x", "a", "b", "ln(abs(b)) - ln(abs(a)) provided a * b > 0", "with a*b <= 0: the answer has no value. Whether there is an integral is not shown")]
     // The cases of a part of the answer, one that is not read, and one that is not solved.
     [InlineData("a * x", "0", "1", "(a/2 provided a > 0) + 0", "with a <= 0: the answer has no value. Whether there is an integral is not shown")]
+    [InlineData("a * x", "0", "1", "a/2 provided not (a > 0 or b > 0)", "with a > 0; with a <= 0 and b > 0: the answer has no value. Whether there is an integral is not shown")]
     [InlineData("a * x", "0", "1", "piecewise(a/2 provided a > 0, a/2 provided sin(a) > 0, a/2)", "with a <= 0: the condition sin(a) > 0 does not compare two polynomials")]
     [InlineData("a * x", "0", "1", "piecewise(a/2 provided a^3 + 2 * a = 5, a/2)", "with a^3 + 2*a - 5 = 0: it is not shown for which numbers this holds")]
     // For a < 0 the engine has a value for a power of a, and for ln(a) too. But these are not real.
     [InlineData("a^x", "0", "1", "(a - 1)/ln(a)", "with a = 1: the answer has no real value, and there is an integral | with a <= 0: only the engine can have a value for the answer")]
     [InlineData("1/(x + a)", "0", "1", "ln(1 + a) - ln(a)", "with a <= 0: only the engine can have a value for the answer")]
+    // With one number for each letter too. The engine has the values 0, 1/2 and -4 for the first three, and none for the other two.
+    [InlineData("a * x", "0", "1", "piecewise(sqrt(a) * sqrt(a)/2 + 1 provided a = -2, a/2)", "with a = -2: only the engine can have a value for the answer")]
+    [InlineData("a * x", "0", "1", "piecewise(ln(a)/ln(a)/2 provided a = -7, a/2)", "with a = -7: only the engine can have a value for the answer")]
+    [InlineData("a * x", "0", "1", "piecewise((a - 1)^(1/3) * 2 provided a = -7, a/2)", "with a = -7: only the engine can have a value for the answer")]
+    [InlineData("a * x", "0", "1", "piecewise(sqrt(a) provided a = -7, a/2)", "with a = -7: the answer has no value. Whether there is an integral is not shown")]
+    [InlineData("a * x", "0", "1", "piecewise(1/(a + 7) provided a = -7, a/2)", "with a = -7: the answer has no real value, and there is an integral")]
+    // The answer is infinite without being written so.
+    [InlineData("1/(x + c)", "0", "3", "ln(3 + c) - ln(c) provided c >= 0", "with c = 0: the answer is infinity, and this is not shown: whether the rest of it has a real value or goes to this infinity too")]
+    [InlineData("abs(b - x)", "-1", "abs(b)", "sgn(b - abs(b)) * (b - abs(b))^2/(-2) - sgn(b + 1) * (b + 1)^2/(-2)", "with b > 0: there is a division by 0, in the question or in an antiderivative F of the engine")]
     // An end has no value for a = 0.
     [InlineData("0 * x", "0", "1/a", "0", "with a = 0: ")]
     // Only the ends of the integral say where to cut.
@@ -97,6 +107,53 @@ public class IntegralsWithLettersTest
         var result = Check(f, from, to, value);
         Assert.Equal(CheckStatus.ProvedInPart, result.Status);
         Assert.StartsWith(leftOut, LeftOut(result));
+    }
+
+    /// <summary>These have no value for a = 0 or a = b, and a shorter form of them has one: a^2 for 1/(1/a^2), and 1 for 1 + 0 (1/a). The kernel is asked about the terms as they are.</summary>
+    [Theory]
+    [InlineData("a^2", "0", "1", "sqrt(1/a^(-4))")]
+    [InlineData("a^2", "0", "1", "abs(1/(1/a^2))")]
+    [InlineData("a^2", "0", "1", "abs((a^(-1))^(-2))")]
+    [InlineData("1", "0", "1", "abs(1 + 0 * (1/a))")]
+    [InlineData("1", "0", "1", "abs(1 + 0 * ln(a))")]
+    [InlineData("1", "0", "1", "sqrt((1 + 0 * ln(a))^2)")]
+    [InlineData("1", "0", "1", "abs(1 + 0 * (1/(a - b)))")]
+    [InlineData("abs(1 + 0 * (1/a))", "0", "1", "1")]
+    [InlineData("abs(1/(1/a^2))", "0", "1", "a^2")]
+    [InlineData("x", "0", "abs(1/(1/a^2))", "a^4/2")]
+    [InlineData("x", "abs(1 + 0 * (1/a))", "2", "3/2")]
+    public void TheKernelIsAskedAboutTheTermsAsTheyAre(string f, string from, string to, string value)
+    {
+        var result = Check(f, from, to, value);
+        Assert.NotEqual(CheckStatus.Proved, result.Status);
+        Assert.NotEqual("", LeftOut(result));
+        if (result.Status == CheckStatus.ProvedInPart) Assert.Matches(@"with a <?= (0|b)\b", LeftOut(result));
+        // An answer without a value is never called wrong.
+        Assert.NotEqual(CheckStatus.Refuted, result.Status);
+    }
+
+    [Fact]
+    public void AsARoot() => Assert.Equal("with a = 0: the answer has no real value, and there is an integral | with a < 0: the answer has no value. Whether there is an integral is not shown", LeftOut(Check("abs(a)", "0", "1", "abs(1/(1/a)) provided a >= 0")));
+
+    /// <summary>An infinite answer says that the integral goes there. It is wrong if there is a number, or if a part of the integral goes to the other infinity.</summary>
+    [Theory]
+    [InlineData("a * x", "+oo provided a > 0", "with a = [^:]*: the integral of [^ ]* from 0 to 1 is infinity$", "there is one: the integral is F.b. - F.a., and that is larger than 0")]
+    [InlineData("a/x", "+oo", "with a = -[^:]*: the integral of [^ ]* from 0 to 1 is infinity$", "a part of it goes to -infinity")]
+    public void AnInfiniteAnswerCanBeRefuted(string f, string value, string claim, string reason)
+    {
+        var result = Check(f, "0", "1", value);
+        Assert.Equal(CheckStatus.Refuted, result.Status);
+        Assert.Matches(claim, result.Claim);
+        Assert.Matches(reason, result.Reason);
+    }
+
+    /// <summary>These are 2^60 conditions if each "or" becomes two. That would take all memory.</summary>
+    [Fact]
+    public void ManyAlternatives()
+    {
+        var result = Check("a * x", "0", "1", $"a/2 provided {string.Join(" and ", Enumerable.Range(0, 60).Select(k => $"(a > {k} or b > {k})"))}");
+        Assert.Equal((CheckStatus.ProvedInPart, "for every real a, b: the integral of a*x from 0 to 1 is a/2"), (result.Status, result.Claim));
+        Assert.StartsWith("it is not shown whether the condition ", LeftOut(result));
     }
 
     /// <summary>What the kernel cannot do with letters is not proved, and is not refuted. Some of these answers are right.</summary>
@@ -132,6 +189,10 @@ public class IntegralsWithLettersTest
         var result = Check("t * x", "0", "1", "x/2", "t");
         Assert.Equal((CheckStatus.Proved, "for every real a: the integral of x*a from 0 to 1 is a/2. Here x stands for t, a stands for x"), (result.Status, result.Claim));
     }
+
+    /// <summary>The x of the integral is another one than that of the ends. The name that it gets is not in the text, as the user did not write it.</summary>
+    [Fact]
+    public void AnXInTheEnds() => Assert.Equal("for every real a, b: the integral of a*x from 0 to b is a*(b*b)/2. Here b stands for x", Check("a * x", "0", "x", "a * x^2/2").Claim);
 
     /// <summary>What the engine answers, and how much of it is proved. Without a proof an answer can still be right.</summary>
     [Theory]

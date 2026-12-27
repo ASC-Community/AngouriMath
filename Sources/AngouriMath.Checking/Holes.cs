@@ -51,8 +51,28 @@ internal sealed class Holes
         return holes.all;
     }
 
-    /// <summary>The term as p/q with polynomials p and q. Null if it is not read as one.</summary>
+    /// <summary>The term as p/q with polynomials p and q: where it has a value, that is p/q. Null if it is not read as one.</summary>
+    /// <remarks>p/q can have a value where the term has none, such as a^2 for 1/(1/a^2), and 0 for 0 (1/a). So this is never written in the place of the term, see <see cref="AsPolynomial"/>.</remarks>
     public static (PolynomialInNames P, PolynomialInNames Q)? AsFraction(Term term, Work work) => new Holes(work).Read(term);
+
+    /// <summary>A polynomial with the same value as the term for all numbers. Null if there is a part that can have no value, or one that is not made of numbers, letters, sums, products and quotients by a number that is not 0.</summary>
+    public static PolynomialInNames? AsPolynomial(Term term, Work work)
+    {
+        var known = new Dictionary<Term, PolynomialInNames?>(ReferenceEqualityComparer.Instance);
+        return Read(term) is { } p && !work.TooMuch ? p : null;
+
+        PolynomialInNames? Read(Term term) => known.TryGetValue(term, out var before) ? before : known[term] = term switch
+        {
+            Term.Constant(var c) => c,
+            Term.Variable(var name) => PolynomialInNames.Letter(name),
+            Term.Sum(var a, var b) => Read(a) is { } p && Read(b) is { } q ? Short(work.Plus(p, q)) : null,
+            Term.Product(var a, var b) => Read(a) is { } p && Read(b) is { } q ? Short(work.Times(p, q)) : null,
+            Term.Quotient(var a, Term.Constant { Value: { IsZero: false } c }) => Read(a) is { } p ? 1 / c * p : null,
+            _ => null
+        };
+
+        static PolynomialInNames? Short(PolynomialInNames p) => p.Terms.Count > MostTerms ? null : p;
+    }
 
     private void AddZeros(Term term, bool onlyDerivative)
     {

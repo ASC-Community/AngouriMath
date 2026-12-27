@@ -20,10 +20,13 @@ public static partial class AnswerCheck
     /// <summary>Claims about an integral from a to b with letters: in f, in the ends, or in the answer.</summary>
     /// <remarks>
     /// The answer claims this: take real numbers for the letters for which it has a real value. Then f has an integral from a to b, also an improper one, and it is this value. As in <see cref="CheckIntegralIs"/>, a can be the larger end.
-    /// Where the answer has no value, or an infinite one, it says nothing about a number. So this is right where no number is the integral, and elsewhere something is missing. That is never called wrong.
+    /// Where the answer has no value, it says nothing about a number. So this is right where no number is the integral, and elsewhere something is missing. That is never called wrong.
+    /// Where the answer is written as an infinity, such as "+oo provided a > 0", it claims what it does without letters: that the integral goes to this infinity, see <see cref="CheckIntegralIs"/>. That can be wrong.
+    /// If it is infinite only because a part of it is, such as ln(3 + c) - ln(c) for c = 0, it can be right for these numbers, or it is named. It is never called wrong.
     ///
-    /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, take any real numbers for the letters. Then either the integral is the value of the answer, or it has none and no number is the integral.
-    /// If it is <see cref="CheckStatus.ProvedInPart"/>, this holds where nothing in <see cref="Checked.LeftOut"/> is the case. If it is <see cref="CheckStatus.Refuted"/>, the answer has a real value for the numbers in the reason, and the integral is not that, or there is none.
+    /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, take any real numbers for the letters. Then either the integral is the value of the answer, or it goes to the infinity that the answer is, or the answer has no value and no number is the integral.
+    /// If it is <see cref="CheckStatus.ProvedInPart"/>, this holds where nothing in <see cref="Checked.LeftOut"/> is the case.
+    /// If it is <see cref="CheckStatus.Refuted"/>, one of these is the case for the numbers in the reason: the answer has a real value, and the integral is not that, or there is none. Or the answer is written as an infinity, and the integral is a number, or a part of it goes to the other infinity.
     /// Proof. All numbers are cut into places by the conditions of the answer, see <see cref="CasesOf"/>, and by signs of polynomials, see <see cref="Cuts"/>. Each cut names all signs, so together the places are all numbers. One is left away only if <see cref="Given.Of"/> shows that there are no numbers in it.
     /// For each place one of these is the case, and all others are named:
     /// - The kernel shows the claim for all numbers in it, see <see cref="IntegralWithLetters"/>. That also shows that all of it has a value there. So by rule 1 of <see cref="Translation"/> the engine has the same values.
@@ -119,13 +122,14 @@ public static partial class AnswerCheck
             }
 
             // Conditions of which one holds where this one does. If one of them cannot be read, it stays as it is, and can be left away.
-            List<Entity> Each(Entity condition) => Alternatives(condition) is { Count: > 1 and <= MostParts } all && all.TrueForAll(one => Read(one, out _) is not null) ? all : [condition];
+            List<Entity> Each(Entity condition) => Alternatives(condition) is { } all && all.TrueForAll(one => Read(one, out _) is not null) ? all : [condition];
         }
 
-        private static List<Entity> Alternatives(Entity condition) => condition switch
+        // Null if there are more than MostParts. This is asked before they are made, as "(p or q) and (r or s) and ..." has 2^n of them.
+        private static List<Entity>? Alternatives(Entity condition) => condition switch
         {
-            Orf(var p, var q) => [.. Alternatives(p), .. Alternatives(q)],
-            Andf(var p, var q) => [.. from one in Alternatives(p) from other in Alternatives(q) select (Entity)new Andf(one, other)],
+            Orf(var p, var q) => Alternatives(p) is { } one && Alternatives(q) is { } other && one.Count + other.Count <= MostParts ? [.. one, .. other] : null,
+            Andf(var p, var q) => Alternatives(p) is { } one && Alternatives(q) is { } other && one.Count * other.Count <= MostParts ? [.. from left in one from right in other select (Entity)new Andf(left, right)] : null,
             Notf(Orf(var p, var q)) => Alternatives(new Andf(new Notf(p), new Notf(q))),
             Notf(Andf(var p, var q)) => Alternatives(new Orf(new Notf(p), new Notf(q))),
             Notf(Notf(var p)) => Alternatives(p),
@@ -219,10 +223,13 @@ public static partial class AnswerCheck
                 var free = way.Free(translation.Letters);
                 if (free.Count == 0 && NumbersOf(way, []) is { } numbers)
                 {
-                    if (AtNumbers(answer, numbers) is var (result, hasNumber) && result.Status == CheckStatus.Proved) shown.Add(new(way.Text, result.Claim, true));
-                    else if (refuted is not null) return;
-                    else if (result.Status == CheckStatus.ProvedInPart) Name(string.Join("; ", result.LeftOut), false);
-                    else Name(hasNumber ? $"nothing is shown: {(result.Reason != "" ? result.Reason : string.Join("; ", result.LeftOut))}" : result.Reason.StartsWith("there is one", StringComparison.Ordinal) ? "the answer has no real value, and there is an integral" : NoValue, false);
+                    var (result, has, infinity) = AtNumbers(answer, numbers);
+                    if (refuted is not null) return;
+                    if (result.Status == CheckStatus.Proved) shown.Add(new(way.Text, result.Claim, true));
+                    else if (result.Status == CheckStatus.ProvedInPart) Name($"{(infinity == "" ? "" : $"the answer is {infinity}, and this is not shown: ")}{string.Join("; ", result.LeftOut)}", false);
+                    else if (has == Has.Number) Name($"nothing is shown: {(result.Reason != "" ? result.Reason : string.Join("; ", result.LeftOut))}", false);
+                    else if (has == Has.Unknown) Name(OnlyEngine, true);
+                    else Name(result.Reason.StartsWith("there is one", StringComparison.Ordinal) ? "the answer has no real value, and there is an integral" : NoValue, false);
                 }
                 else if (answer.Bare == MathS.NaN) Name(NoValue, false);
                 else if (a.Number is null || b.Number is null) Name("the kernel does not know integrals with letters up to infinity", true);
@@ -277,17 +284,18 @@ public static partial class AnswerCheck
                 if (next is Finding.Refuted(var why)) return new Finding.Refuted(why.Replace("F(b) - F(a) is", "the integral is").Replace("the claimed value is", "the answer is"));
                 if (next is Finding.Proved) return next;
                 next = new Finding.Unknown(((Finding.Unknown)next).Reason.Replace("the antiderivative F that was given", "an antiderivative F of the engine, without its conditions").Replace("every x from a to b", "every x from one end to the other"));
+                if (((Finding.Unknown)next).Reason.StartsWith("it is not shown that 0 is not 0,", StringComparison.Ordinal)) next = new Finding.Unknown("there is a division by 0, in the question or in an antiderivative F of the engine");
                 if (finding is Finding.Unknown before && (before.Reason.StartsWith("the engine finds", StringComparison.Ordinal) || before.Reason.StartsWith("F' = f", StringComparison.Ordinal))) finding = next;
             }
             return finding;
         }
 
-        /// <summary>The term with r or -r for sqrt(r^2), for a polynomial r without x whose sign is known in this place. So it has the same value as before for all numbers in it. The kernel does not know that sqrt(4 a^2) is 2 a for a > 0 when it looks at signs.</summary>
+        /// <summary>The term with r or -r for sqrt(r^2), where r^2 is written as a polynomial, and r has no x and a known sign in this place. Both have a value for all numbers in it, and it is the same. The kernel does not know that sqrt(4 a^2) is 2 a for a > 0 when it looks at signs.</summary>
         private Term WithoutRoots(Term term, Given place) => LeftOut.With(term, Term.Letter, [], part => part is Term.SquareRoot(var under) && RootOf(under) is { } r && place.SignsOf(r) is var signs
             ? (signs & Signs.Negative) == Signs.None ? Given.TermOf(r) : (signs & Signs.Positive) == Signs.None ? Given.TermOf(-1 * r) : part : part);
 
-        private PolynomialInNames? RootOf(Term under)
-            => Holes.AsFraction(under, work) is var (p, q) && RootsWithLetters.Number(q) is { IsZero: false } number && !p.Letters.Contains(PolynomialInNames.X) ? Given.RootOfSquare(1 / number * p, work) : null;
+        // Only for a polynomial as it stands. sqrt(1/(1/a^2)) has no value for a = 0, and a has one.
+        private PolynomialInNames? RootOf(Term under) => Holes.AsPolynomial(under, work) is { } p && !p.Letters.Contains(PolynomialInNames.X) ? Given.RootOfSquare(p, work) : null;
 
         // Without conditions, as the kernel checks them. Each case of a piecewise can be the one that helps.
         private List<Term> Antiderivatives
@@ -329,18 +337,22 @@ public static partial class AnswerCheck
             return all.ContainsValue(null) ? null : all.ToDictionary(pair => pair.Key, pair => pair.Value!.Value);
         }
 
-        /// <summary>The claim with a number for each letter, and whether the answer has a real value there. If it has, and the claim is false, the whole answer is refuted.</summary>
-        private (Checked Result, bool HasNumber) AtNumbers(Answer answer, Dictionary<char, Fraction> numbers)
+        // Whether the answer is a claim for some numbers: a real number, or written as an infinity. Or it is shown that it has no real value. Or neither.
+        private enum Has { Unknown, Number, NoNumber }
+
+        /// <summary>The claim with a number for each letter, and what the answer is there. If it is a number or written as an infinity, and the claim is false, the whole answer is refuted.</summary>
+        private (Checked Result, Has What, string Infinity) AtNumbers(Answer answer, Dictionary<char, Fraction> numbers)
         {
             var names = Translation.NamesIn(f, from, to, value).Where(name => name != x.Name).ToList();
             Entity? At(Entity? e) => e is null ? null : names.Aggregate((Entity?)e, (all, name) => all is null ? null : Translation.With(all, name, EntityOf(numbers[translation.LetterOf(name)])));
-            if (At(f) is not { } there || At(from) is not { } first || At(to) is not { } last || At(answer.Entity) is not { } its || F is not null && At(F) is null) return (NotChecked("it is too long"), true);
+            if (At(f) is not { } there || At(from) is not { } first || At(to) is not { } last || At(answer.Entity) is not { } its || F is not null && At(F) is null) return (NotChecked("it is too long"), Has.Number, "");
             var known = new AnswerValue(x.Name);
             var hasNumber = known.Of(its) is var number && known.False is null && (answer.IsInfinite || (number is Real { IsFinite: true } || number is not Real && new Translation(x.Name, number).Of(number) is { } term && Enclosure.Of(term, 256) is not null));
+            var hasNone = known.False is not null || number is Real { IsFinite: false } || At(answer.Bare) is { } bare && new Translation(x.Name, bare) is var reader && reader.Of(bare) is not null && Given.Of([], work) is { } all && !LeftOut.CanBeReal(bare, reader, all);
             var result = CheckWithoutLetters(there, x, first, last, its, At(F));
             if (result.Status == CheckStatus.Refuted && hasNumber)
                 refuted = result with { Claim = $"with {string.Join(" and ", numbers.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key} = {pair.Value}"))}: {result.Claim}" };
-            return (result, hasNumber);
+            return (result, hasNumber ? Has.Number : hasNone ? Has.NoNumber : Has.Unknown, number is Real { IsFinite: false, IsNaN: false } end ? $"{(end.IsNegative ? "-" : "")}infinity" : "");
         }
 
         /// <summary>Puts some numbers in the place of the letters. For how many of them the claim is proved, if it is not refuted for one.</summary>
@@ -352,10 +364,10 @@ public static partial class AnswerCheck
             {
                 if (looked == Math.Min(most, SamplesOfOnePlace) || inVain == MostInVain) break;
                 if (NumbersOf(way, free.Zip(point).ToDictionary(pair => pair.First, pair => pair.Second)) is not { } numbers) continue;
-                var (result, hasNumber) = AtNumbers(answer, numbers);
-                if (hasNumber) looked++;
+                var (result, has, _) = AtNumbers(answer, numbers);
+                if (has == Has.Number) looked++;
                 if (result.Status == CheckStatus.Proved) right++;
-                else if (hasNumber) inVain++;
+                else if (has == Has.Number) inVain++;
                 if (refuted is not null) break;
             }
             return right;

@@ -97,8 +97,9 @@ public static partial class AnswerCheck
     internal static (Entity, Entity? Condition) WithoutCondition(Entity e) => e is Providedf(var bare, var condition) && bare is not Providedf ? (bare, condition) : (e, null);
 
     /// <summary>The one place that says which letter is which variable. A claim, and all that is said next to it, has the letters of the kernel. A reason without a claim has the user's names.</summary>
-    private static Checked InLetters(Checked result, Translation translation)
-        => result.Claim == "" || translation.Meaning == "" ? result : result with { Claim = $"{result.Claim}. Here {translation.Meaning}" };
+    // A name that is not the user's is left out.
+    private static Checked InLetters(Checked result, Translation translation, string ownName = "")
+        => result.Claim == "" || translation.MeaningWithout(ownName) is not { Length: > 0 } meaning ? result : result with { Claim = $"{result.Claim}. Here {meaning}" };
 
     private static Checked WithoutMeaning(Finding finding, string claim, Translation translation, Entity?[] allConditions, Func<List<string>> leftOut)
     {

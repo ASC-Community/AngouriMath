@@ -108,7 +108,10 @@ internal sealed class Translation
     public string Letters => string.Concat(letters.Values.Where(letter => letter != 'x'));
 
     /// <summary>Which letter stands for which variable, where they are not the same, such as "a stands for a_1". Nothing else tells it, so it is in each claim.</summary>
-    public string Meaning => string.Join(", ", letters.Where(pair => pair.Key != pair.Value.ToString()).Select(pair => $"{pair.Value} stands for {pair.Key}"));
+    public string Meaning => MeaningWithout("");
+
+    /// <summary>The same without one of the variables.</summary>
+    public string MeaningWithout(string name) => string.Join(", ", letters.Where(pair => pair.Key != pair.Value.ToString() && pair.Key != name).Select(pair => $"{pair.Value} stands for {pair.Key}"));
 
     /// <summary>The letter of the variable with this name.</summary>
     public char LetterOf(string name) => letters[name];

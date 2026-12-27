@@ -51,4 +51,31 @@ public class HolesTest
         Assert.Equal(holes, string.Join(", ", of.Select(hole => $"{hole.Polynomial} {hole.Signs}{(hole.OnlyDerivative ? " derivative" : "")}")));
         Assert.Equal(of.Where(hole => !hole.OnlyDerivative), Holes.Of(new Translation("x", e, e).Of(e)!, false, new Work(1_000_000)));
     }
+
+    /// <summary>A polynomial can be written in the place of a term only if the term has a value for all numbers. That is seen from how it is written.</summary>
+    [Theory]
+    [InlineData("a^2 - 2 * a * b + b^2", "a^2 - 2*a*b + b^2")]
+    [InlineData("(a - b)^2/4 + 0 * a", "1/4*a^2 - 1/2*a*b + 1/4*b^2")]
+    [InlineData("0 * a", "0")]
+    [InlineData("1/(1/a)", "none")]
+    [InlineData("1/(1/a^2)", "none")]
+    [InlineData("a^(-1)", "none")]
+    [InlineData("a/0", "none")]
+    [InlineData("a/a", "none")]
+    [InlineData("a * (b/b)", "none")]
+    [InlineData("0 * (1/a)", "none")]
+    [InlineData("a + 0/b", "none")]
+    [InlineData("0 * ln(a)", "none")]
+    [InlineData("0 * sqrt(a)", "none")]
+    [InlineData("sqrt(a)^2", "none")]
+    [InlineData("0 * arctan(a) + b", "none")]
+    // This one is always 1, but it has too many terms.
+    [InlineData("(a + b + c)^10 - (a + b + c)^10 + 1", "none")]
+    public void AsPolynomial(string term, string polynomial)
+    {
+        Entity e = term;
+        Assert.Equal(polynomial, $"{Holes.AsPolynomial(new Translation("x", e, e).Of(e)!, new Work(1_000_000))}" is var text && text == "" ? "none" : text);
+        // One step of work is not enough.
+        Assert.Null(Holes.AsPolynomial(new Translation("x", "(a + b)^2", "b").Of("(a + b)^2")!, new Work(1)));
+    }
 }
