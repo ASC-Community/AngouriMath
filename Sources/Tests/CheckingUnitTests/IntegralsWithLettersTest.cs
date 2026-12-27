@@ -96,7 +96,11 @@ public class IntegralsWithLettersTest
     [InlineData("a * x", "0", "1", "piecewise(1/(a + 7) provided a = -7, a/2)", "with a = -7: the answer has no real value, and there is an integral")]
     // The answer is infinite without being written so.
     [InlineData("1/(x + c)", "0", "3", "ln(3 + c) - ln(c) provided c >= 0", "with c = 0: the answer is infinity, and this is not shown: whether the rest of it has a real value or goes to this infinity too")]
-    [InlineData("abs(b - x)", "-1", "abs(b)", "sgn(b - abs(b)) * (b - abs(b))^2/(-2) - sgn(b + 1) * (b + 1)^2/(-2)", "with b > 0: there is a division by 0, in the question or in an antiderivative F of the engine")]
+    // It is not known whether these have a value for c = 0. One of the conditions is about 1/0 there.
+    [InlineData("1/(x + c)", "0", "3", "((ln(3 + c) - ln(c)) provided c >= 0) provided abs(1/c) > 0", "with c > 0: it is not shown whether the condition abs(1 / c) > 0 is right | with c = 0: without its condition the answer is infinity, and this is not shown: ")]
+    [InlineData("1/(x + c)", "0", "3", "piecewise(((ln(3 + c) - ln(c)) provided (c provided not c = 0) >= 0) provided c = 0, ln(3 + c) - ln(c))", "with c = 0: without its condition the answer is infinity, and this is not shown: ")]
+    // Only the kernel divides by 0 here, for sgn(b - |b|). The engine has 0 for it.
+    [InlineData("abs(b - x)", "-1", "abs(b)", "sgn(b - abs(b)) * (b - abs(b))^2/(-2) - sgn(b + 1) * (b + 1)^2/(-2)", "with b > 0: the kernel is asked about a term with a division by 0. It reads sgn(0) as 0/0")]
     // An end has no value for a = 0.
     [InlineData("0 * x", "0", "1/a", "0", "with a = 0: ")]
     // Only the ends of the integral say where to cut.
@@ -188,6 +192,31 @@ public class IntegralsWithLettersTest
     {
         var result = Check("t * x", "0", "1", "x/2", "t");
         Assert.Equal((CheckStatus.Proved, "for every real a: the integral of x*a from 0 to 1 is a/2. Here x stands for t, a stands for x"), (result.Status, result.Claim));
+    }
+
+    /// <summary>17 conditions of which one has to hold, and 2^5 of them. Each compares two polynomials, so that is not the reason.</summary>
+    [Theory]
+    [InlineData("a = 0 or a = 1 or a = 2 or a = 3 or a = 4 or a = 5 or a = 6 or a = 7 or a = 8 or a = 9 or a = 10 or a = 11 or a = 12 or a = 13 or a = 14 or a = 15 or a = 16")]
+    [InlineData("(a > 0 or b > 0) and (a > 1 or b > 1) and (a > 2 or b > 2) and (a > 3 or b > 3) and (a > 4 or b > 4)")]
+    public void TooManyAlternatives(string condition)
+    {
+        var result = Check("a * x", "0", "1", $"piecewise(a/2 provided {condition}, a/2)");
+        Assert.Equal((CheckStatus.NotChecked, $"the condition {condition} is cut into more than 16 parts"), (result.Status, result.Reason));
+    }
+
+    /// <summary>An F that was given is only a help. It can have variables and conditions about variables that are nowhere else, and need not be right.</summary>
+    [Theory]
+    [InlineData("x^2 provided n > 0")]
+    [InlineData("piecewise(a * x^2/2 provided n > 0, a * x^2/2)")]
+    [InlineData("(a * x^2/2 provided n > 0) + C")]
+    [InlineData("a * x^2/2 provided n > 0 or n < 0")]
+    [InlineData("a * x^2/2 provided 1/n > a")]
+    [InlineData("a * x^2/2 + n")]
+    [InlineData("a * x^2/2 provided a > 0")]
+    public void AnFWithOtherVariables(string F)
+    {
+        var result = AnswerCheck.IsDefiniteIntegral("a * x", "x", 0, 1, "a/2", F);
+        Assert.Equal((CheckStatus.Proved, "for every real a: the integral of a*x from 0 to 1 is a/2"), (result.Status, result.Claim));
     }
 
     /// <summary>The x of the integral is another one than that of the ends. The name that it gets is not in the text, as the user did not write it.</summary>

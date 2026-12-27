@@ -116,6 +116,9 @@ internal sealed class Translation
     /// <summary>The letter of the variable with this name.</summary>
     public char LetterOf(string name) => letters[name];
 
+    /// <summary>Whether it has one. A condition of an F that was given can be about a variable that is nowhere in the claim.</summary>
+    public bool HasLetter(string name) => letters.ContainsKey(name);
+
     /// <summary>An entity as it is written next to a claim: with the letters of the claim, as the user's x can be another variable than the x there.</summary>
     public string TextOf(Entity e) => Meaning == "" || IsTooLong(e) ? Text(e) : $"{e.Replace(part => part is Variable v and not Constant ? MathS.Var($"{LetterOf(v.Name)}") : part)}";
 
@@ -157,7 +160,7 @@ internal sealed class Translation
         Constant { Name: "pi" } => Term.Pi,
         Constant { Name: "e" } => Exp(1),
         Constant => No($"{Text(e)} has no counterpart in the kernel"),
-        Variable v => Term.Letter(letters[v.Name]),
+        Variable v => HasLetter(v.Name) ? Term.Letter(LetterOf(v.Name)) : No($"{v.Name} is not a variable of the claim"),
         Sumf(var a, var b) => Map(a, b, Add),
         Minusf(var a, var b) => Map(a, b, (s, t) => Add(s, Times(-1, t))),
         Mulf(var a, var b) => Map(a, b, Times),

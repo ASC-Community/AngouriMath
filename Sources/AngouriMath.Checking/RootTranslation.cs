@@ -70,7 +70,7 @@ internal sealed class RootTranslation(Translation translation)
         Complex { IsFinite: true } => No($"{Translation.Text(e)} is a rounded number"),
         Number => No($"{Translation.Text(e)} is not a real number"),
         Constant => No($"{Translation.Text(e)} is not a fraction"),
-        Variable v => new(PolynomialInNames.Letter(translation.LetterOf(v.Name)), 1),
+        Variable v => translation.HasLetter(v.Name) ? new(PolynomialInNames.Letter(translation.LetterOf(v.Name)), 1) : No($"{v.Name} is not a variable of the claim"),
         Sumf(var a, var b) => Add(New(a), New(b)),
         Minusf(var a, var b) => Add(New(a), Times(new(-1, 1), New(b))),
         Mulf(var a, var b) => Times(New(a), New(b)),

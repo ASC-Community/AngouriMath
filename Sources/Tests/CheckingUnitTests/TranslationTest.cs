@@ -162,4 +162,13 @@ public class TranslationTest
     [Fact]
     public void ThereAreNotLettersForAnyNumberOfNames()
         => Assert.Equal("it has too many variables", new Translation("x", Enumerable.Range(1, 60).Select(k => (Entity)MathS.Var($"a_{k}")).ToArray()).WhyNot);
+
+    /// <summary>Such as a condition of an F that was given. It is not read.</summary>
+    [Fact]
+    public void AVariableThatIsNotInTheClaim()
+    {
+        var (first, second) = (new Translation("x", "a * x"), new RootTranslation(new Translation("x", "a * x")));
+        Assert.Equal((null, "n is not a variable of the claim"), (first.Of("a + n"), first.WhyNot));
+        Assert.Equal((null, "n is not a variable of the claim"), (second.Of("a + n"), second.WhyNot));
+    }
 }

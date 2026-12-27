@@ -274,4 +274,13 @@ public class CasesTest
         }
         Assert.True(count[CheckStatus.Proved] > 30 && count[CheckStatus.Refuted] > 100 && count[CheckStatus.ProvedInPart] > 100, string.Join(", ", count));
     }
+
+    /// <summary>The kernel has a letter for 46 of them. The condition is looked at first, and has more.</summary>
+    [Fact]
+    public void TooManyVariablesInACondition()
+    {
+        var F = $"x provided {string.Join(" + ", Enumerable.Range(1, 60).Select(k => $"y_{k}"))} > 0";
+        foreach (var result in new[] { AnswerCheck.IsAntiderivative(F, 1, "x"), AnswerCheck.AreEqual(F, "x") })
+            Assert.Equal((CheckStatus.NotChecked, "it has too many variables"), (result.Status, result.Reason));
+    }
 }

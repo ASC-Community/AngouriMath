@@ -100,7 +100,7 @@ public static partial class AnswerCheck
 
         private RootsWithLetters.Cases? Read(Entity condition, out string whyNot)
         {
-            whyNot = $"the condition {Translation.Text(condition)} does not compare two polynomials";
+            whyNot = $"the condition {Translation.Text(condition)} {(Alternatives(condition) is null ? $"is cut into more than {MostParts} parts" : "does not compare two polynomials")}";
             return RootsWithLetters.Read(condition, new(New()), work);
         }
 
@@ -226,7 +226,7 @@ public static partial class AnswerCheck
                     var (result, has, infinity) = AtNumbers(answer, numbers);
                     if (refuted is not null) return;
                     if (result.Status == CheckStatus.Proved) shown.Add(new(way.Text, result.Claim, true));
-                    else if (result.Status == CheckStatus.ProvedInPart) Name($"{(infinity == "" ? "" : $"the answer is {infinity}, and this is not shown: ")}{string.Join("; ", result.LeftOut)}", false);
+                    else if (result.Status == CheckStatus.ProvedInPart) Name($"{(infinity == "" ? "" : $"{infinity}, and this is not shown: ")}{string.Join("; ", result.LeftOut)}", false);
                     else if (has == Has.Number) Name($"nothing is shown: {(result.Reason != "" ? result.Reason : string.Join("; ", result.LeftOut))}", false);
                     else if (has == Has.Unknown) Name(OnlyEngine, true);
                     else Name(result.Reason.StartsWith("there is one", StringComparison.Ordinal) ? "the answer has no real value, and there is an integral" : NoValue, false);
@@ -284,7 +284,7 @@ public static partial class AnswerCheck
                 if (next is Finding.Refuted(var why)) return new Finding.Refuted(why.Replace("F(b) - F(a) is", "the integral is").Replace("the claimed value is", "the answer is"));
                 if (next is Finding.Proved) return next;
                 next = new Finding.Unknown(((Finding.Unknown)next).Reason.Replace("the antiderivative F that was given", "an antiderivative F of the engine, without its conditions").Replace("every x from a to b", "every x from one end to the other"));
-                if (((Finding.Unknown)next).Reason.StartsWith("it is not shown that 0 is not 0,", StringComparison.Ordinal)) next = new Finding.Unknown("there is a division by 0, in the question or in an antiderivative F of the engine");
+                if (((Finding.Unknown)next).Reason.StartsWith("it is not shown that 0 is not 0,", StringComparison.Ordinal)) next = new Finding.Unknown("the kernel is asked about a term with a division by 0. It reads sgn(0) as 0/0");
                 if (finding is Finding.Unknown before && (before.Reason.StartsWith("the engine finds", StringComparison.Ordinal) || before.Reason.StartsWith("F' = f", StringComparison.Ordinal))) finding = next;
             }
             return finding;
@@ -340,7 +340,7 @@ public static partial class AnswerCheck
         // Whether the answer is a claim for some numbers: a real number, or written as an infinity. Or it is shown that it has no real value. Or neither.
         private enum Has { Unknown, Number, NoNumber }
 
-        /// <summary>The claim with a number for each letter, and what the answer is there. If it is a number or written as an infinity, and the claim is false, the whole answer is refuted.</summary>
+        /// <summary>The claim with a number for each letter, and what the answer is there. If it is a number or written as an infinity, and the claim is false, the whole answer is refuted. An infinity is said in words, also one that is there only because a part of the answer is infinite.</summary>
         private (Checked Result, Has What, string Infinity) AtNumbers(Answer answer, Dictionary<char, Fraction> numbers)
         {
             var names = Translation.NamesIn(f, from, to, value).Where(name => name != x.Name).ToList();
@@ -352,7 +352,7 @@ public static partial class AnswerCheck
             var result = CheckWithoutLetters(there, x, first, last, its, At(F));
             if (result.Status == CheckStatus.Refuted && hasNumber)
                 refuted = result with { Claim = $"with {string.Join(" and ", numbers.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key} = {pair.Value}"))}: {result.Claim}" };
-            return (result, hasNumber ? Has.Number : hasNone ? Has.NoNumber : Has.Unknown, number is Real { IsFinite: false, IsNaN: false } end ? $"{(end.IsNegative ? "-" : "")}infinity" : "");
+            return (result, hasNumber ? Has.Number : hasNone ? Has.NoNumber : Has.Unknown, number is Real { IsFinite: false, IsNaN: false } end ? $"{(known.Conditions.Count > 0 ? "without its condition " : "")}the answer is {(end.IsNegative ? "-" : "")}infinity" : "");
         }
 
         /// <summary>Puts some numbers in the place of the letters. For how many of them the claim is proved, if it is not refuted for one.</summary>
