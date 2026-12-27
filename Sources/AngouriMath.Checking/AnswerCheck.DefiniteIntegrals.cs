@@ -27,6 +27,7 @@ public static partial class AnswerCheck
     /// - No number is the integral, and the answer has a value that is one.
     /// - The answer is an infinity, and a piece goes to the other one.
     /// So an answer that is not shown to have a value is not refuted: it can have none, or be infinite, and that can be right.
+    /// With letters it is about all real numbers for these for which the answer has a real value, see <see cref="IntegralsWithLetters"/>.
     /// A rounded number stands for all numbers that are 10^(-10) times its size away from it, or less, as in <see cref="AreAllRealRoots"/>. The integral is one of those. With too few digits it is only refuted if it does not agree with these, see <see cref="FewDigits"/>.
     /// Proof. The claim is proved about the terms. By rule 1 of <see cref="Translation"/> the engine has the same values as the terms wherever those have one. The kernel shows that f has one for all x but finitely many,
     /// and what the engine has there changes no integral. If there is no integral, that is shown next to one place, a number or infinity, by the size of f there, see <see cref="IntegralThatGrows"/>.
@@ -48,7 +49,22 @@ public static partial class AnswerCheck
         if ((WhyNoVariable(x) ?? Translation.WhyNotRead(f, x, from, to, value)) is { } why) return NotChecked(why);
         // An x in one of the ends is another one than the x of f. And r in a sum over the roots r of a polynomial is none of these.
         if (new[] { from, to, value }.SelectMany(e => e.FreeVariables).Concat(f.FreeVariables.Where(v => v.Name != x.Name)).Where(v => v is not Constant).Select(v => v.Name).ToHashSet() is { Count: > 0 } names)
-            return NotChecked($"next to the variable of the integral there {(names.Count == 1 ? "is" : "are")} {string.Join(", ", names.Order(StringComparer.Ordinal))}, and the kernel knows integrals without other letters only");
+        {
+            if (names.Contains(x.Name))
+            {
+                var other = Enumerable.Range(0, int.MaxValue).Select(k => k == 0 ? "t" : $"t_{k}").First(name => !names.Contains(name) && !Translation.NamesIn(f, F ?? 0).Contains(name));
+                if (Translation.With(f, x.Name, MathS.Var(other)) is not { } renamed || F is not null && Translation.With(F, x.Name, MathS.Var(other)) is null) return NotChecked("it is too long");
+                (f, F, x) = (renamed, F is null ? null : Translation.With(F, x.Name, MathS.Var(other)), MathS.Var(other));
+            }
+            Translation New() => new(x.Name, f, from, to, value);
+            if (Translation.PartsOf(value).Any(part => part is Integralf)) return NotChecked("the answer is still an integral");
+            return InLetters(new IntegralsWithLetters(f, x, from, to, value, F, New).Check(), New());
+        }
+        return CheckWithoutLetters(f, x, from, to, value, F);
+    }
+
+    private static Checked CheckWithoutLetters(Entity f, Variable x, Entity from, Entity to, Entity value, Entity? F)
+    {
         var answer = new AnswerValue(x.Name);
         var bare = answer.Of(value);
         // Such an answer has no value. But it is one about another case, and not the claim that there is no integral.

@@ -6,11 +6,9 @@
 //
 
 using AngouriMath.Kernel;
-using PeterO.Numbers;
 using static AngouriMath.Entity;
 using static AngouriMath.Entity.Number;
 using Fraction = AngouriMath.Kernel.Rational;
-using Rational = AngouriMath.Entity.Number.Rational;
 
 namespace AngouriMath.Checking;
 
@@ -166,7 +164,7 @@ public static partial class AnswerCheck
             {
                 Entity? At(Entity? e)
                 {
-                    foreach (var (name, value) in names.Zip(point)) e = e is null ? null : Translation.With(e, name, Rational.Create(ERational.Create(EInteger.FromBytes(value!.Value.Numerator.ToByteArray(), true), EInteger.FromBytes(value.Value.Denominator.ToByteArray(), true))));
+                    foreach (var (name, value) in names.Zip(point)) e = e is null ? null : Translation.With(e, name, EntityOf(value!.Value));
                     return e;
                 }
                 var there = answer.Select(At).ToList();

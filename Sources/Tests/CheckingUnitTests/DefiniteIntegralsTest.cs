@@ -191,13 +191,6 @@ public class DefiniteIntegralsTest(ITestOutputHelper output)
     [Theory]
     [InlineData("e^(-x^2)", "0", "1", "integral(e^(-x^2), x, 0, 1)", "the answer is still an integral")]
     [InlineData("e^(-x^2)", "0", "1", "1 - integral(e^(-x^2), x, 0, 1)", "the answer is still an integral")]
-    [InlineData("a * x", "0", "1", "a/2", "next to the variable of the integral there is a, and the kernel knows integrals without other letters only")]
-    [InlineData("x", "a", "b", "b^2/2 - a^2/2", "next to the variable of the integral there are a, b, and the kernel knows integrals without other letters only")]
-    [InlineData("a * x", "0", "1", "1/2", "next to the variable of the integral there is a, and the kernel knows integrals without other letters only")]
-    [InlineData("x", "a", "1", "1/2", "next to the variable of the integral there is a, and the kernel knows integrals without other letters only")]
-    [InlineData("x", "0", "1", "a", "next to the variable of the integral there is a, and the kernel knows integrals without other letters only")]
-    // This x is not the one of f.
-    [InlineData("x", "0", "x", "x^2/2", "next to the variable of the integral there is x, and the kernel knows integrals without other letters only")]
     [InlineData("e^(-x^2)", "0", "1", "sqrt(pi)/2 * erf(1)", "Erff has no counterpart in the kernel")]
     [InlineData("sqrt(x)", "-1", "0", "2/3 * i", "i is not a real number that can be written exactly")]
     // No real values, or only the engine has them. For the second one this is right.

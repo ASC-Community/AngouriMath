@@ -146,6 +146,51 @@ internal sealed class Given
     /// <summary>Whether this holds wherever the other does, as each condition here is one there, or a weaker one.</summary>
     public bool Contains(Given other) => Conditions.TrueForAll(one => other.Conditions.Exists(there => there.Polynomial.Equals(one.Polynomial) && (there.Signs & ~one.Signs) == 0));
 
+    /// <summary>The same numbers without the conditions that follow from the others, or null if it is seen that there are none: a &lt; -9 for a &lt; 0 and a^2 + 9 a > 0. The kernel finds an example for it more often.</summary>
+    public Given? Shorter()
+    {
+        var all = this;
+        // The longest first, as a < 0 also follows from a^2 + 9 a < 0.
+        foreach (var one in Conditions.Where(one => one.Signs != Signs.Zero).OrderByDescending(one => one.Polynomial.Terms.Keys.Max(letters => letters.Length)))
+        {
+            if (all.Conditions.Count == 1 || Of([.. all.Conditions.Where(other => other != one)], work) is not { } rest) continue;
+            var possible = rest.SignsOf(one.Polynomial);
+            if ((possible & one.Signs) == Signs.None) return null;
+            if ((possible & ~one.Signs) == Signs.None) { all = rest; continue; }
+            if (Factors(one.Polynomial, work) is not { Length: > 1 } factors || one.Polynomial.Over(factors.Aggregate(work.Times)) is not { } k) continue;
+            // If all of its factors but one have a known sign, it is a condition on that one.
+            var signs = factors.Select(rest.SignsOf).ToList();
+            if (signs.FindAll(its => its is not (Signs.Positive or Signs.Negative)) is not [var left] || work.TooMuch) continue;
+            var isTurned = signs.Count(its => its == Signs.Negative) % 2 != (k.Sign < 0 ? 1 : 0);
+            if (Of([.. rest.Conditions, new(factors[signs.IndexOf(left)], isTurned ? Turned(one.Signs) : one.Signs)], work) is not { } simpler) return null;
+            all = simpler;
+        }
+        return all;
+    }
+
+    /// <summary>All signs that a polynomial has for some of the numbers, and perhaps more. After too much work nothing is known.</summary>
+    /// <remarks>
+    /// - A sign is left away if it is shown that it does not go together with the conditions.
+    /// - If one condition is about q, and p = t q + d with numbers t and d, the signs of q give those of p: a + 1 is above 0 for a - 2 > 0.
+    /// - A product has the sign that its factors give it.
+    /// </remarks>
+    public Signs SignsOf(PolynomialInNames p)
+    {
+        var all = new[] { Signs.Negative, Signs.Zero, Signs.Positive }.Where(sign => Of([.. Conditions, new(p, sign)], work) is not null).Aggregate(Signs.None, (all, one) => all | one);
+        foreach (var (q, its) in Conditions)
+        {
+            var (key, c) = q.Terms.FirstOrDefault(term => term.Key != "");
+            if (key is null || !p.Terms.TryGetValue(key, out var above)) continue;
+            var t = above / c;
+            if (RootsWithLetters.Number(p - t * q) is { } d) all &= (Signs)RealValues.All((Sort)(t.Sign > 0 ? its : Turned(its)), SortOf(d), RealValues.Sum);
+        }
+        var factors = Factors(p, work);
+        if (factors.Length > 1 && p.Over(factors.Aggregate(work.Times)) is { } k) all &= (Signs)factors.Aggregate(SortOf(k), (all, factor) => RealValues.All(all, (Sort)SignsOf(factor), RealValues.Product));
+        return work.TooMuch ? Signs.All : all;
+
+        static Sort SortOf(Fraction number) => number.Sign < 0 ? Sort.Negative : number.IsZero ? Sort.Zero : Sort.Positive;
+    }
+
     /// <summary>The signs that an entity can have where the conditions hold. Null if they say nothing about it.</summary>
     public Sort? SignsOf(Entity e, Translation translation)
     {
@@ -233,7 +278,7 @@ internal sealed class Given
         }
     }
 
-    /// <summary>Polynomials of which one is 0 exactly where p is: x + a and x - a for x^2 - a^2, and a and x + 1 for a x + a. If there are none to be found, it is p.</summary>
+    /// <summary>Polynomials of which one is 0 exactly where p is: x + a and x - a for x^2 - a^2, a and x + 1 for a x + a, and a + b and a - 3 for a^2 + a b - 3 a - 3 b. If there are none to be found, it is p.</summary>
     public static PolynomialInNames[] Factors(PolynomialInNames p, Work work)
     {
         // Such as 2 a.
@@ -242,7 +287,7 @@ internal sealed class Given
             return [PolynomialInNames.Letter(a), .. Factors(p.Terms.Aggregate((PolynomialInNames)0, (sum, term) => sum + Product(term.Value, Without(term.Key, $"{a}")!)), work)];
         if (Linear(p) is null)
             foreach (var letter in XLast(p))
-                if (Square(p, letter, work) is var (center, size, _) && SquareRoot(size) is { } root && PolynomialInNames.Letter(letter) - center is var middle) return root.IsZero ? [middle] : [middle + root, middle - root];
+                if (Square(p, letter, work) is var (center, size, _) && (size.IsZero ? size : RootOfSquare(size, work)) is { } root && PolynomialInNames.Letter(letter) - center is var middle) return root.IsZero ? [middle] : [middle + root, middle - root];
         return [p];
     }
 
@@ -250,6 +295,10 @@ internal sealed class Given
     private static PolynomialInNames? SquareRoot(PolynomialInNames size)
         => size.IsZero ? size : size.Terms.Count == 1 && size.Terms.First() is var (letters, c) && letters.GroupBy(letter => letter).All(same => same.Count() % 2 == 0) && c.ExactSquareRoot() is { } root
             ? Product(root, letters.Where((_, k) => k % 2 == 0)) : null;
+
+    /// <summary>A polynomial r with r^2 = p, such as 2 a - 2 b for 4 a^2 - 8 a b + 4 b^2. Null if none is found.</summary>
+    public static PolynomialInNames? RootOfSquare(PolynomialInNames p, Work work)
+        => p.Terms.Count < 2 ? SquareRoot(p) : p.Letters.Select(letter => Square(p, letter, work) is var (center, size, factor) && size.IsZero && factor.ExactSquareRoot() is { } root ? root * (PolynomialInNames.Letter(letter) - center) : null).FirstOrDefault(root => root is not null);
 
     // The letter is center - sqrt(size) or center + sqrt(size) exactly where g is 0.
     private static (char Letter, PolynomialInNames Center, Fraction Size)? Roots(PolynomialInNames g, Work work)

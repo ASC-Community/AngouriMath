@@ -26,7 +26,7 @@ public sealed class CheckedAnswersTest
     // With that change this constructor can go.
     static CheckedAnswersTest() => "sin(pi/3)".ToEntity().Simplify();
 
-    /// <summary>The five examples of the readme. The text here is the text there.</summary>
+    /// <summary>The six examples of the readme. The text here is the text there.</summary>
     [Fact]
     public void TheReadmeShowsWhatIsPrinted()
     {
@@ -36,11 +36,12 @@ public sealed class CheckedAnswersTest
             ["\"x^2 - 2 = 0\".ToEntity().SolveChecked(\"x\")"] = "x^2 - 2 = 0".ToEntity().SolveChecked("x"),
             ["\"a*x = b\".ToEntity().SolveChecked(\"x\")"] = "a*x = b".ToEntity().SolveChecked("x"),
             ["\"1/(x^2 - 1)\".ToEntity().IntegrateChecked(\"x\")"] = "1/(x^2 - 1)".ToEntity().IntegrateChecked("x"),
-            ["\"x^(1/3)\".ToEntity().IntegrateChecked(\"x\")"] = "x^(1/3)".ToEntity().IntegrateChecked("x")
+            ["\"x^(1/3)\".ToEntity().IntegrateChecked(\"x\")"] = "x^(1/3)".ToEntity().IntegrateChecked("x"),
+            ["\"e^(a*x)\".ToEntity().IntegrateChecked(\"x\", 0, 1)"] = "e^(a*x)".ToEntity().IntegrateChecked("x", 0, 1)
         };
         foreach (var (code, answer) in examples)
             Assert.Contains($"Console.WriteLine({code});\n// {$"{answer}".Replace("\n", "\n// ")}\n", readme);
-        // The fifth has ten numbers of 100 digits.
+        // The last one has ten numbers of 100 digits.
         Assert.Contains("Console.WriteLine(\"sin(x)*x = 3\".ToEntity().SolveChecked(\"x\"));\n", readme);
         Assert.Contains($"```\n{Regex.Replace($"{"sin(x)*x = 3".ToEntity().SolveChecked("x")}", @"(\.\d{4})\d{60,}", "$1...")}\n```", readme);
 

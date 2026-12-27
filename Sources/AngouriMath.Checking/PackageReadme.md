@@ -24,6 +24,11 @@ Console.WriteLine("x^(1/3)".ToEntity().IntegrateChecked("x"));
 // ProvedInPart: for every real x for which F = exp(4/3*ln(x))/(4/3), its derivative F' by the rules and f = exp(1/3*ln(x)) have a value: F' = f
 //   not covered: x < 0; x = 0: x ^ (4/3) is 0 or a real root
 
+Console.WriteLine("e^(a*x)".ToEntity().IntegrateChecked("x", 0, 1));
+// e ^ (a * 1) / a - e ^ (a * 0) / a
+// ProvedInPart: for every real a with a != 0: the integral of exp(a*x) from 0 to 1 is exp(a*1)/a - exp(a*0)/a
+//   not covered: with a = 0: the answer has no real value, and there is an integral
+
 Console.WriteLine("sin(x)*x = 3".ToEntity().SolveChecked("x"));
 ```
 
@@ -35,7 +40,7 @@ ProvedInPart: real solutions of sin(x)*x = 3 are: one between -194.7941460245 an
   not covered: whether there are other solutions: it is not a polynomial equation for one function of x
 ```
 
-There are also `SimplifyChecked()`, and `IntegrateChecked("x", 0, 1)` for an integral from 0 to 1.
+There is also `SimplifyChecked()`.
 
 | `answer.Check.Status` | |
 |---|---|

@@ -34,7 +34,7 @@ namespace KernelCheck
         private static IEnumerable<Problem> Problems() =>
         [
             .. Corpus.All.Where(problem => problem.Op is Op.Integrate or Op.Simplify or Op.Solve),
-            // The first ones are those of the plan, some with a pole, and other special cases. All others are from the unit tests, but for the slowest.
+            // The first ones are those of the plan, some with a pole, and other special cases. The last ones have letters. All others are from the unit tests, but for the slowest.
             .. File.ReadLines(Path.Combine(AppContext.BaseDirectory, "definite-integrals.tsv")).Select(line => line.Split('\t')).Select(parts => new Problem(Definite, Op.Integrate, $"integral({parts[0]}, x, {parts[1]}, {parts[2]})")),
             .. WithLetters.Select(equation => new Problem("letters", Op.Solve, equation)),
             .. WithOtherRoots.Select(equation => new Problem("other roots", Op.Solve, equation)),

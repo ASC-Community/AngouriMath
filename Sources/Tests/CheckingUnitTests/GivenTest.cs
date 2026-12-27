@@ -148,6 +148,77 @@ public class GivenTest
         Assert.True(solved > 200, $"{solved}");
     }
 
+    [Theory]
+    [InlineData("a < 0 and a < -3", "a < -3")]
+    [InlineData("a > 0 and a^4 < 1 and a < 1/2", "a > 0 and a^4 - 1 < 0 and a < 1/2")]
+    // a (a + 9) >= 0, and with a < 0 it is a + 9 <= 0.
+    [InlineData("a < 0 and a^2 + 9 * a >= 0", "a <= -9")]
+    [InlineData("a < 0 and -2 * a^2 - 18 * a > 0", "a < 0 and a > -9")]
+    [InlineData("a > b and b > 0 and a * b >= 0", "a > b and b > 0")]
+    // (a + b) (a - 3) >= 0
+    [InlineData("a^2 + a * b - 3 * a - 3 * b >= 0 and a < -b", "a < -b and a <= 3")]
+    [InlineData("a^2 + a * b - 3 * a - 3 * b >= 0 and a < -b and a > 3", "none")]
+    [InlineData("a > 2 and a < b and b < 2", "a > 2 and a < b and b < 2")]
+    [InlineData("a > 2 and a > b", "a > 2 and a > b")]
+    public void Shorter(string conditions, string text) => Assert.Equal(text, Of(conditions)!.Shorter()?.Text ?? "none");
+
+    [Theory]
+    [InlineData("a^2", "a")]
+    [InlineData("4 * a^2 - 8 * a * b + 4 * b^2", "2*a - 2*b")]
+    [InlineData("a^2 + 2 * a * b + b^2 - 2 * a - 2 * b + 1", "a + b - 1")]
+    [InlineData("a^2 + 1", "none")]
+    [InlineData("2 * a^2 - 4 * a * b + 2 * b^2", "none")]
+    [InlineData("-a^2", "none")]
+    public void RootsOfSquares(string square, string root) => Assert.Equal(root, $"{Given.RootOfSquare(PolynomialOf(square), new Work(1000))}" is var text && text == "" ? "none" : text);
+
+    private static PolynomialInNames PolynomialOf(string text) => Read($"{text} = 0")[0].Polynomial;
+
+    /// <summary>When the work is used up at any step, no sign and no number gets lost.</summary>
+    [Theory]
+    [InlineData("a > 0 and b < 0", "a^2 + a * b - 3 * a - 3 * b", 1, -2)]
+    [InlineData("a * b > 1 and a - b > 0", "a^2 * b - a * b^2", 3, 1)]
+    [InlineData("a > 2 and a * b - 2 * b > 0", "a * b + b", 3, 1)]
+    public void LittleWork(string conditions, string polynomial, int a, int b)
+    {
+        Rational At(char letter) => letter == 'a' ? a : b;
+        var (all, p) = (Read(conditions), PolynomialOf(polynomial));
+        var sign = p.At(letter => new(At(letter))).At(0).Sign switch { < 0 => Signs.Negative, 0 => Signs.Zero, _ => Signs.Positive };
+        for (var most = 1; most < 600; most++)
+        {
+            Assert.True(Given.Of(all, new Work(most)) is { } given && given.SignsOf(p).HasFlag(sign), $"signs, {most}");
+            Assert.True(Given.Of(all, new Work(most))!.Shorter() is { } its && its.Hold(At), $"shorter, {most}");
+        }
+    }
+
+    /// <summary>The same numbers stay, and each sign that a polynomial has for one of these is there.</summary>
+    [Fact]
+    public void ShorterAndSignsAtManyPoints()
+    {
+        string[] parts = ["a", "b", "-2 * a", "a - b", "b - 1", "3 - 2 * a", "a * b", "a^2 + 9 * a", "-a^2 + 4", "2 * a - 2 * b + 1", "a^2 + a * b - 3 * a - 3 * b", "1 - a * b", "-3 * a * b + 3 * a", "a + 1", "-b - 2"];
+        string[] relations = [">", ">=", "<", "<="];
+        Rational[] numbers = [-10, -9, -4, -2, -1, new(-1, 2), 0, new(1, 2), 1, new(3, 2), 2, 3, 4];
+        var (random, shorter, known) = (new Random(2), 0, 0);
+        for (var run = 0; run < 1000; run++)
+        {
+            var text = string.Join(" and ", Enumerable.Range(0, random.Next(2, 5)).Select(_ => $"{parts[random.Next(parts.Length)]} {relations[random.Next(relations.Length)]} 0"));
+            if (Of(text) is not { } given) continue;
+            var (its, part) = (given.Shorter(), parts[random.Next(parts.Length)]);
+            var p = PolynomialOf(part);
+            var signs = given.SignsOf(p);
+            if (its is null || its.Text.Length < given.Text.Length) shorter++;
+            if (signs != Signs.All) known++;
+            foreach (var a in numbers)
+                foreach (var b in numbers)
+                {
+                    Rational At(char letter) => letter == 'a' ? a : b;
+                    var holds = given.Hold(At);
+                    Assert.True(holds == (its?.Hold(At) ?? false), $"{text}: {its?.Text} at a = {a}, b = {b}");
+                    if (holds) Assert.True(signs.HasFlag(p.At(letter => new(At(letter))).At(0).Sign switch { < 0 => Signs.Negative, 0 => Signs.Zero, _ => Signs.Positive }), $"{text}: {part} at a = {a}, b = {b}");
+                }
+        }
+        Assert.True(shorter > 200 && known > 200, $"{shorter} {known}");
+    }
+
     private static readonly PolynomialInNames Squares = "abcd".Aggregate((PolynomialInNames)1, (sum, letter) => sum + PolynomialInNames.Letter(letter) * PolynomialInNames.Letter(letter));
 
     /// <summary>a^2 + b^2 + c^2 + d^2 + 1 &lt; 0 is false for a = b = c = d = 0. So the kernel is not asked, which would count for much more.</summary>

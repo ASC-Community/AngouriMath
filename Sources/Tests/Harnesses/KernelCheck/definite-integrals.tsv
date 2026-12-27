@@ -293,3 +293,17 @@ x^3/(x^5 + 1)	0	+oo
 x/(x^5 + 1)	0	+oo
 1/(x^6 + 1)	0	+oo
 x^4/(x^5 + 1)	0	+oo
+a*x^2 + b	0	2
+(x - b) * (x - c)	b	c
+1/(k*x + 2)	0	1
+1/x	a	b
+1/(x^2 + a^2)	0	1
+1/(x^2 - k^2)	0	3
+abs(x - c)	-n	n
+1/sqrt(a^2 - x^2)	0	b
+x^n	1	2
+e^(a*x)	0	1
+a*cos(b*x)	0	1
+x*e^(-a*x)	0	+oo
+ln(x)	0	a
+tan(k*x)	0	1
