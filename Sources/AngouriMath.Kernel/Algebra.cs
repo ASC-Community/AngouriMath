@@ -264,7 +264,7 @@ internal sealed class Algebra
         return null;
     }
 
-    // The list for the root of a. If rootOfA is the letter for that, it is not used for b and c. Neither is a root that has a simpler form. So no root is written with itself in the end.
+    // The list for the root of a. If rootOfA is the letter for that, it is not used for b and c. Neither is a root that has a simpler form. A root in a power of e can still lead back to the first one. Each step is right, and the limit for the work ends that.
     private List<(Fraction A, Fraction Root)> OtherRoots(char rootOfA)
         => atLeast0.FindAll(other => !other.Root.Factors.Any(factor => factor.Polynomial.Keys.Any(product => product.Any(letter => letter == rootOfA || rootsWithSimplerForm.ContainsKey(letter)))));
 
