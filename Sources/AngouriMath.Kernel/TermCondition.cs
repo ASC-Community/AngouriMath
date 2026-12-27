@@ -8,7 +8,7 @@
 namespace AngouriMath.Kernel;
 
 /// <summary>A condition in a claim for every x, such as a &gt; 0. It holds where both sides have a value and the relation is true.</summary>
-/// <param name="Left">For = this is a letter other than x, and the claim is already written with the right side in its place.</param>
+/// <param name="Left">For = this is a letter other than x, and the claim is already written with the right side in its place. So a letter can have one such condition only.</param>
 /// <param name="Relation">One of &gt; &lt; &gt;= &lt;= != =.</param>
 /// <param name="Right">Any term with letters of the claim.</param>
 /// <remarks>
@@ -19,7 +19,10 @@ namespace AngouriMath.Kernel;
 public sealed record TermCondition(Term Left, string Relation, Term Right)
 {
     /// <summary>A term that has a value where all of them hold, and nowhere else.</summary>
-    internal static Term AllHold(TermCondition[] conditions) => conditions.Aggregate((Term)0, (all, condition) => all + condition.Holds);
+    internal static Term AllHold(TermCondition[] conditions)
+        // The claim is written with one term in the place of a letter. With a = 1 and a = 2 nothing would say that the two are different.
+        => conditions.Where(condition => condition.Relation == "=").GroupBy(condition => condition.Left).Any(values => values.Count() > 1) ? throw new ArgumentException("A letter has two values.")
+         : conditions.Aggregate((Term)0, (all, condition) => all + condition.Holds);
 
     private Term Holds => Relation switch
     {

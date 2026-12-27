@@ -187,6 +187,19 @@ public class ConditionsTest
         Assert.IsType<Finding.Unknown>(ForEveryX.AreEqual(a, 2, "a", new TermCondition(a, "=", 1)));
     }
 
+    // c = 1 and c = a leave only a = 1, but in the claim c is one of the two. "a = 1" was refuted with a = 2.
+    [Fact]
+    public void ALetterHasOneValue()
+    {
+        TermCondition[] conditions = [new(c, "=", 1), new(a, ">", 0), new(c, "=", a)];
+        Assert.Throws<ArgumentException>(() => ForEveryX.AreEqual(a, 1, "ac", conditions));
+        Assert.Throws<ArgumentException>(() => ForEveryX.IsAntiderivative(a * x, 1, null, "ac", conditions));
+        Assert.Throws<ArgumentException>(() => ForEveryX.ExampleWithoutF(a * x, 1, "ac", conditions));
+        Assert.Throws<ArgumentException>(() => IntegralWithLetters.Is(a, 0, 1, 1, a * x, "ac", conditions));
+        Assert.IsType<Finding.Refuted>(ForEveryX.AreEqual(a, 1, "ac", conditions[..2]));
+        Assert.Equal("declined", JsonNode.Parse(Claims.Check("""{"left": "a", "relation": "=", "right": "1", "for_all": ["a", "c"], "if": ["c = 1", "c = a"]}"""))!["status"]!.GetValue<string>());
+    }
+
     // ---- antiderivatives
 
     [Theory]
