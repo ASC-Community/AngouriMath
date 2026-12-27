@@ -45,6 +45,11 @@ So the dependency shape is a **chain, not a graph**: kernel ← FSharp ← Inter
 ### What is in the tree and does not ship
 
 - **`Sources/Terminal/AngouriMath.Terminal.Lib`** — `IsPackable=false`, with the reason in the project file.
+- **`Sources/AngouriMath.Kernel`** and **`Sources/AngouriMath.Checking`** — the proof kernel, and answers of the
+  library with a check by it. `dotnet pack` makes a preview package of each, and `Tests/PackageTest` installs both in new
+  projects and runs their examples. They are **not published**: `Nuget.yml` has no step for them. The proof kernel depends on
+  nothing, and the checked methods on the kernel and on `AngouriMath`
+  ([#2766](https://github.com/asc-community/AngouriMath/issues/2766)).
 - **`Sources/Wrappers/AngouriMath.CPP.Exporting`** — **not published.** It has no `PackageId`, does not
   set `GeneratePackageOnBuild`, does not import `Package.Build.props`, and has no step in `Nuget.yml`.
   It is a NativeAOT export surface consumed by `AngouriMath.CPP.Importing`, which is C++ headers and

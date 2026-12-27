@@ -49,4 +49,4 @@ There are also `SimplifyChecked()`, and `IntegrateChecked("x", 0, 1)` for an int
 - **Your settings** are used for the answer, and not by the check. They can also change how your question is read: if you take everything below 0.0001 for 0, then `0.00005 + x` is `0 + x`. The claim shows it.
 - **Digits.** A rounded number needs 11 digits. With fewer it can be `NotChecked`, and it is only `Refuted` if no solution agrees with the digits that it has. If you set 10 digits or fewer, AngouriMath can also print more digits than are right, and such a number is `Refuted`.
 - **Time.** A check can take some seconds. All methods take a `CancellationToken`. If it is cancelled before there is an answer, there is an `OperationCanceledException`. After that the answer comes without a check.
-- **In a browser** .NET has one thread, so nothing can cancel a call that has begun.
+- **In a browser** .NET has one thread, so nothing can cancel a call that has begun. A check takes about 20 times as long as on a desktop there, so a few of them take more than 10 seconds.

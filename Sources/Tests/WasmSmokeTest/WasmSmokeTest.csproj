@@ -24,6 +24,7 @@
     <ProjectReference Include="..\..\AngouriMath\AngouriMath.csproj">
       <SetTargetFramework>TargetFramework=net10.0</SetTargetFramework>
     </ProjectReference>
+    <ProjectReference Include="..\..\AngouriMath.Checking\AngouriMath.Checking.csproj" />
   </ItemGroup>
 
 </Project>
