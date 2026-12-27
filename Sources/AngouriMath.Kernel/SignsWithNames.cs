@@ -113,7 +113,7 @@ internal sealed class SignsWithNames
     internal static Signs Of(Rational number) => number.Sign < 0 ? Signs.Negative : number.IsZero ? Signs.Zero : Signs.Positive;
 
     // Each sign that is possible for a with each that is possible for b.
-    private static Signs Times(Signs a, Signs b) => Pairs(a, b, (s, t) => Of(s * t));
+    internal static Signs Times(Signs a, Signs b) => Pairs(a, b, (s, t) => Of(s * t));
     private static Signs Plus(Signs a, Signs b) => Pairs(a, b, (s, t) => s * t < 0 ? Signs.All : Of(s + t));
     private static Signs Square(Signs a) => Pairs(a, a, (s, t) => s == t ? Of(s * t) : Signs.None);
 

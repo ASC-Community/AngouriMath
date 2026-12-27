@@ -59,6 +59,10 @@ public sealed class PolynomialInNames
     internal long Length => length ??= Work.Length(terms.Values);
     private long? length;
 
+    /// <summary>How many letters its longest product has: 3 for a^2 x.</summary>
+    internal int MostLetters => mostLetters ??= terms.Keys.Select(letters => letters.Length).DefaultIfEmpty().Max();
+    private int? mostLetters;
+
     /// <summary>The letters in this polynomial, in the order of the alphabet.</summary>
     public IEnumerable<char> Letters => terms.Keys.SelectMany(letters => letters).Distinct().Order();
 
