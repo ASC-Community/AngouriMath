@@ -17,7 +17,7 @@ public static partial class AnswerCheck
 {
     private const int MostParts = 16;
     /// <summary>The work for the conditions and for the places without a value, of all cases together. It takes some seconds. If there is more, it is not <see cref="CheckStatus.Proved"/>.</summary>
-    private const int MostWork = 5_000_000;
+    internal const int MostWork = 5_000_000;
 
     // If the conditions say what x is, it is in none of the terms any more. The kernel names a number for it all the same, and that is not the right one.
     private static string WithTheRightX(string reason, Given.Way way)
@@ -134,7 +134,7 @@ public static partial class AnswerCheck
 
         RootsWithLetters.Cases? Read(Entity condition, out string whyNot)
         {
-            var read = RootsWithLetters.Read(condition, new(New()));
+            var read = RootsWithLetters.Read(condition, new(New()), work);
             var hasX = isAntiderivative && read is not null && read.Holds.Concat(read.Fails.SelectMany(fail => fail)).Select(one => one.Polynomial).Concat(read.Under).Any(p => p.Letters.Contains('x'));
             whyNot = $"the condition {Translation.Text(condition)} {(hasX ? $"is about {x}" : "does not compare two polynomials")}";
             return hasX ? null : read;

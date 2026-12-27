@@ -97,6 +97,17 @@ public class SolutionsWithLettersTest
     [InlineData("x = a", "{ a provided Im(sqrt(a)) = 0 }", "whether the condition Im(sqrt(a)) = 0 is right")]
     [InlineData("x = 5", "{ 5 provided not sqrt(a) < sqrt(a) }", "whether the condition not sqrt(a) < sqrt(a) is right")]
     [InlineData("x^2 = a", "{ sqrt(a) provided a >= 0, -sqrt(a) provided a >= 0, 7 provided sqrt(a) < sqrt(a) + 1 and a < 0 }", "whether 7 is a solution: without the condition sqrt(a) < sqrt(a) + 1 and a < 0 it is false: for x = 2, a = 2 the left side is larger")]
+    // The place has no name if there is no letter in it.
+    [InlineData("e^x = ln(2)", "{ ln(ln(2)) provided a > 0, ln(ln(2)) provided a <= 0 }", "with a > 0: e ^ ln(ln(2)) can be a real number though a part of it is not real", "with a <= 0: e ^ ln(ln(2)) can be a real number though a part of it is not real")]
+    // It is wrong for a = 0 and x = 1, as 0^1 = 0. That comes first. And (-1)^1 is not 0.
+    [InlineData("a^x = 0", "{ }", "x > 0, a = 0; x < 0, a < 0; x < 0, a = 0; and 3 more parts: a ^ x can have a value for a base that is not above 0")]
+    // For a = -1 it is wrong for x = 2, and not for x = 0.
+    [InlineData("a^x = 1", "{ 0 }", "a = 0: the equation has no real value", "a = 0, and perhaps others: the number has a value there, and the equation has none", "with a = 1: each number can be a solution, as far as it is shown",
+        "x < 0, a < 0; x > 0, a < 0; x < 0, a = 0; and 3 more parts: a ^ x can have a value for a base that is not above 0")]
+    // a = b and a = -b is a part of a = b.
+    [InlineData("sqrt(x) * (a - b) = a^2 - b^2", "{ (a + b)^2 provided a + b >= 0 }", "with a = b: each number can be a solution, as far as it is shown",
+        "with a != b and a^3 - a^2*b - a*b^2 + b^3 >= 0 and a < -b: it is not shown whether (-((-a)*a + b*b))/(a - b)*((-((-a)*a + b*b))/(a - b)) is a solution",
+        "x < 0, a < 0, b < 0; x < 0, a = 0, b = 0; x < 0, a > 0, b > 0: sqrt(x) * (a - b) can be a real number though a part of it is not real")]
     // A polynomial, and no root that the kernel knows for those.
     [InlineData("x^3 = a", "{ a^(1/3) }", "a < 0; a = 0: a ^ (1/3) is 0 or a real root", "with a < 0: it is not shown whether -exp(1/3*ln(-a)) is a solution", "with a = 0: it is not shown whether 0 is a solution")]
     [InlineData("x^2 = pi * a", "{ sqrt(pi * a), -sqrt(pi * a) }", "a < 0: (sqrt(pi * a)) ^ 2 can be a real number though a part of it is not real", "a < 0: (-sqrt(pi * a)) ^ 2 can be a real number though a part of it is not real")]
@@ -184,7 +195,8 @@ public class SolutionsWithLettersTest
         Assert.Equal(CheckStatus.Refuted, Check("sqrt(x) = a", $"{{ {string.Join(", ", Enumerable.Range(0, 8).Select(k => $"a^2 provided a > {k} and b < {k} and c^2 > {k} and a * b * c > {k}"))} }}").Status);
         var sum = string.Join(" + ", Enumerable.Range(0, 9).Select(k => $"sqrt(x + {k} * a)"));
         Assert.NotEqual(CheckStatus.Proved, Check($"{sum} = b", "{ }").Status);
-        var letters = string.Join(" + ", "abcdfghjkm".AsEnumerable());
-        Assert.Contains("whether there are other solutions: the work for one check is used up", Check($"sqrt(x) = {letters}", $"{{ ({letters})^2 provided {letters} >= 0 }}").LeftOut);
+        // The kernel does not find that (a + b)^4 + 1 is above 0, and that is much work each time.
+        var conditions = "abcdfg".SelectMany(one => "abcdfg".Where(other => other > one).Select(other => $"({one} + {other})^4 + 1 > 0"));
+        Assert.Contains("whether there are other solutions: the work for one check is used up", Check("sqrt(x) = a", $"{{ a^2 provided a >= 0 and {string.Join(" and ", conditions)} }}").LeftOut);
     }
 }

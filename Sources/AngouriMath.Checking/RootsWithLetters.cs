@@ -7,18 +7,19 @@
 
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using AngouriMath.Kernel;
 using static AngouriMath.Entity;
 
 namespace AngouriMath.Checking;
 
-/// <summary>Claims about all roots of a polynomial p that has other letters next to x, where the polynomial <paramref name="under"/> is not 0. All of it is about real numbers, or all of it about complex ones.</summary>
+/// <summary>Claims about all roots of a polynomial p that has other letters next to x, where the polynomial <paramref name="under"/> is not 0 and <paramref name="inRoot"/> is at least 0. All of it is about real numbers, or all of it about complex ones.</summary>
 /// <remarks>
 /// The engine writes sqrt(a) provided a >= 0, so there are two cases, each with a claim: with a >= 0 the roots are those in the answer, and with a &lt; 0 those without the condition.
 /// It does not write all it assumes: b/a is the root of a x = b only for a that is not 0. So if a claim is not proved, it is tried with a condition more, and that is said.
 /// For complex numbers there is no a >= 0, so a condition is only that a polynomial is 0, or that it is not.
 /// </remarks>
-internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames under, Translation translation, bool isComplex)
+internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames under, PolynomialInNames inRoot, Translation translation, bool isComplex)
 {
     private const int MostRoots = 40, MostConditions = 10, MostCases = 8;
     // It holds for no numbers.
@@ -35,7 +36,7 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
 
     public Checked Check(List<Entity> answer)
     {
-        var (roots, conditions) = (new List<(RootWithNames Number, Entity? Condition)>(), new Dictionary<Entity, Cases>());
+        var (roots, conditions, forConditions) = (new List<(RootWithNames Number, Entity? Condition)>(), new Dictionary<Entity, Cases>(), new Work(AnswerCheck.MostWork));
         foreach (var (number, condition) in answer.Select(AnswerCheck.WithoutCondition))
         {
             var reader = new RootTranslation(translation);
@@ -43,7 +44,7 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
             if (!isComplex && Number(root.Radicand * root.Under) is { Sign: < 0 }) return AnswerCheck.NotChecked($"{Translation.Text(number)} is not a real number, and the claim is about real ones");
             roots.Add((root, condition));
             if (condition is null || conditions.ContainsKey(condition)) continue;
-            if (Read(condition, reader, isComplex) is not { } read) return AnswerCheck.NotChecked(reader.WhyNot ?? $"the condition {Translation.Text(condition)} {(isComplex ? "is not that two polynomials are equal, or not equal" : "does not compare two polynomials")}");
+            if (Read(condition, reader, forConditions, isComplex) is not { } read) return AnswerCheck.NotChecked(reader.WhyNot ?? $"the condition {Translation.Text(condition)} {(isComplex ? "is not that two polynomials are equal, or not equal" : "does not compare two polynomials")}");
             conditions[condition] = read;
         }
         if (roots.Count > MostRoots || conditions.Values.Sum(one => one.Holds.Count) > MostConditions) return AnswerCheck.NotChecked("it has too many numbers or conditions");
@@ -53,6 +54,11 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
         {
             always.Add(new(under, Signs.NotZero));
             leftOut[Text(new(under, Signs.Zero))] = "the equation has no value";
+        }
+        if (!IsAlways(inRoot, Signs.AtLeastZero, forConditions))
+        {
+            always.Add(new(inRoot, Signs.AtLeastZero));
+            leftOut[Text(new(inRoot, Signs.Negative))] = "the sides of the equation are not real numbers";
         }
         foreach (var g in conditions.Values.SelectMany(one => one.Under))
         {
@@ -217,14 +223,14 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
         => a.Polynomial.Over(b.Polynomial) is { IsZero: false } k && (k.Sign > 0 || a.Signs == Signs.NotZero) && (b.Signs & ~a.Signs) == 0;
 
     /// <summary>When a condition holds. Null if it does not compare fractions of polynomials.</summary>
-    internal static Cases? Read(Entity condition, RootTranslation reader, bool isComplex = false)
+    internal static Cases? Read(Entity condition, RootTranslation reader, Work work, bool isComplex = false)
     {
         switch (condition)
         {
             // It does not hold where a does not, and where a does and b does not.
-            case Andf(var a, var b): return Read(a, reader, isComplex) is { } one && Read(b, reader, isComplex) is { } other
+            case Andf(var a, var b): return Read(a, reader, work, isComplex) is { } one && Read(b, reader, work, isComplex) is { } other
                 ? new([.. one.Holds, .. other.Holds], [.. one.Fails, .. other.Fails.Select(fails => (List<Condition>)[.. one.Holds, .. fails])], [.. one.Under, .. other.Under]) : null;
-            case Notf(var a): return Read(a, reader, isComplex) switch
+            case Notf(var a): return Read(a, reader, work, isComplex) switch
             {
                 { Fails: [] } always => new([Never], [[]], always.Under),
                 { Fails: [var fails] } not => new(fails, [not.Holds], not.Under),
@@ -246,18 +252,38 @@ internal sealed class RootsWithLetters(PolynomialInNames p, PolynomialInNames un
             // n/q has the sign of n q.
             var g = number.Center * number.Below;
             List<PolynomialInNames> under = Number(number.Below) is null ? [number.Below] : [];
-            return !isComplex && IsAlways(g, signs) ? new([], [], under) : !isComplex && IsAlways(g, Signs.All & ~signs) ? new([Never], [[]], under) : new([new(g, signs)], [[new(g, Signs.All & ~signs)]], under);
+            return !isComplex && IsAlways(g, signs, work) ? new([], [], under) : !isComplex && IsAlways(g, Signs.All & ~signs, work) ? new([Never], [[]], under) : new([new(g, signs)], [[new(g, Signs.All & ~signs)]], under);
         }
     }
 
-    // Such as a^2 + b^2 >= 0: then +sqrt(a^2 + b^2) and -sqrt(a^2 + b^2) are the real roots of x^2 = a^2 + b^2 for all numbers. And a^2 + 1 > 0, as x^2 = -a^2 - 1 has none.
-    // Here x is a new letter. If it is in g already, nothing is shown.
-    internal static bool IsAlways(PolynomialInNames g, Signs signs)
+    // What the kernel has said to IsAlways, for each question with its work.
+    private static readonly ConditionalWeakTable<Work, Dictionary<(PolynomialInNames, Signs), bool>> Known = [];
+
+    /// <summary>Whether it is shown that g has one of these signs for all real numbers. If there was too much work, it is not.</summary>
+    /// <remarks>
+    /// Such as a^2 + b^2 >= 0: then +sqrt(a^2 + b^2) and -sqrt(a^2 + b^2) are the real roots of x^2 = a^2 + b^2 for all numbers. And a^2 + 1 > 0, as x^2 = -a^2 - 1 has none.
+    /// Here x is a new letter. If it is in g already, nothing is shown.
+    /// </remarks>
+    internal static bool IsAlways(PolynomialInNames g, Signs signs, Work work)
     {
         if (signs is Signs.Zero or Signs.NotZero || g.Letters.Contains(PolynomialInNames.X)) return false;
+        // For most questions one of a few small numbers has another sign. The kernel can take a second to find that.
+        var letters = g.Letters.ToList();
+        if (!work.Allows(9 * g.Terms.Keys.Sum(term => term.Length + 1.0), 0)
+            || Enumerable.Range(0, 9).Any(row => !Given.Hold([new(g, signs)], letter => LeftOut.Numbers[row * (letters.IndexOf(letter) + 1) % 9]))) return false;
+        // The same is asked again for many places. That is remembered for one question only, as each has its own work.
+        var known = Known.GetOrCreateValue(work);
+        if (known.TryGetValue((g, signs), out var before)) return before;
         var (size, x) = (signs.HasFlag(Signs.Negative) ? -1 * g : g, PolynomialInNames.Letter(PolynomialInNames.X));
-        return signs.HasFlag(Signs.Zero) && RootSetWithNames.CheckReal(x * x - size, [], [new(0, 1, size, 1, 1), new(0, -1, size, 1, 1)]) is Finding.Proved
-            || RootSetWithNames.CheckReal(x * x + size, [], []) is Finding.Proved;
+        return known[(g, signs)] = signs.HasFlag(Signs.Zero) && IsProved(x * x - size, new(0, 1, size, 1, 1), new(0, -1, size, 1, 1)) || IsProved(x * x + size);
+
+        bool IsProved(PolynomialInNames p, params RootWithNames[] claimed)
+        {
+            var (finding, more) = (RootSetWithNames.CheckReal(p, [], claimed), Math.Pow(4.5, letters.Count));
+            // About the microseconds that it took, measured with one to eight letters. After about 0.8 seconds the kernel stops by itself.
+            work.Allows(Math.Min(finding switch { Finding.Proved => 20 * more, Finding.Refuted => 80 * more, _ => 100_000 + 80 * more }, 800_000), 0);
+            return finding is Finding.Proved;
+        }
     }
 
     internal static Kernel.Rational? Number(PolynomialInNames g) => g.Over(1);

@@ -50,7 +50,7 @@ public static partial class AnswerCheck
                 var its = New();
                 var term = its.Of(number);
                 // If a condition cannot be read, the claim is made without it, and says so.
-                var when = condition is null ? null : RootsWithLetters.Read(condition, new(New()));
+                var when = condition is null ? null : RootsWithLetters.Read(condition, new(New()), work);
                 // Such as a^2 < 0: then the number is never in the answer.
                 if (when is not null && Given.Of(Holding(when), work) is null) continue;
                 if (term is not null) numbers.Add(new(term, when ?? new([], [], [])));
@@ -66,10 +66,14 @@ public static partial class AnswerCheck
             var isShown = shown.Count > 0 || isEmpty && whyNotAll is null && others.Count == 0;
             var claim = whyNotAll is not null ? $"real solutions of {equation} are: {string.Join("; ", shown)}"
                 : isEmpty ? $"{equation} has no real solutions" : $"the real solutions of {equation} are exactly these numbers, where they have a value: {string.Join("; ", shown)}";
-            leftOut.AddRange(whyNotAll is null ? [.. others.Select(other => $"with {other.Place.Text}: {other.Why}"), .. LeftOut.OnlyForTheEngine(translation, left, right)] : [$"whether there are other solutions: {whyNotAll}"]);
+            leftOut.AddRange(whyNotAll is null ? [.. Largest(others).Select(other => $"with {other.Place.Text}: {other.Why}"), .. LeftOut.OnlyForTheEngine(translation, left, right, answer)] : [$"whether there are other solutions: {whyNotAll}"]);
             if (isShown && leftOut.Count == 0) return new(CheckStatus.Proved, claim, [], "");
             return WrongAt(answer, others.Select(other => other.Place)) ?? (isShown ? new(CheckStatus.ProvedInPart, claim, [.. leftOut.Distinct()], "") : NotChecked(whyNoNumber != "" ? whyNoNumber : $"it is not shown that there are no solutions: {whyNotAll ?? $"with {others[0].Place.Text}: {others[0].Why}"}"));
         }
+
+        // Without a place that is a part of another one, such as a = b and a = -b next to a = b.
+        private static IEnumerable<(Given Place, string Why)> Largest(List<(Given Place, string Why)> places)
+            => places.Where(one => !places.Exists(other => other.Place.Contains(one.Place) && !one.Place.Contains(other.Place)));
 
         private static IEnumerable<Condition> Holding(RootsWithLetters.Cases when) => [.. when.Holds, .. when.Under.Select(under => new Condition(under, Signs.NotZero))];
 

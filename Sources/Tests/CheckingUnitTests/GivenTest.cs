@@ -18,7 +18,7 @@ public class GivenTest
     private static List<Condition> Read(string conditions)
     {
         Entity e = conditions;
-        return RootsWithLetters.Read(e, new(new Translation("x", e, "a + b + c")))!.Holds;
+        return RootsWithLetters.Read(e, new(new Translation("x", e, "a + b + c")), new Work(1_000_000))!.Holds;
     }
 
     [Theory]
@@ -146,6 +146,55 @@ public class GivenTest
             }
         }
         Assert.True(solved > 200, $"{solved}");
+    }
+
+    private static readonly PolynomialInNames Squares = "abcd".Aggregate((PolynomialInNames)1, (sum, letter) => sum + PolynomialInNames.Letter(letter) * PolynomialInNames.Letter(letter));
+
+    /// <summary>a^2 + b^2 + c^2 + d^2 + 1 &lt; 0 is false for a = b = c = d = 0. So the kernel is not asked, which would count for much more.</summary>
+    [Fact]
+    public void ASmallNumberIsTriedFirst()
+    {
+        var work = new Work(1000);
+        Assert.False(RootsWithLetters.IsAlways(Squares, Signs.Negative, work));
+        // With 2 less it is -1 for these numbers, and 9 for a = 1, b = -1, c = 2 and d = -2.
+        Assert.False(RootsWithLetters.IsAlways(Squares - 2, Signs.Negative, work));
+        Assert.False(work.TooMuch);
+    }
+
+    /// <summary>The kernel is asked once for each question. This one counts for about 8000 microseconds.</summary>
+    [Fact]
+    public void TheSameQuestionIsAskedOnce()
+    {
+        var work = new Work(12_000);
+        for (var k = 0; k < 10; k++) Assert.True(RootsWithLetters.IsAlways(Squares, Signs.Positive, work));
+        Assert.False(work.TooMuch);
+        // With another sign it is another question: (a - 10)^2 is 0 for a = 10.
+        var ten = PolynomialInNames.Letter('a') - 10;
+        Assert.True(RootsWithLetters.IsAlways(ten * ten, Signs.AtLeastZero, work));
+        Assert.False(RootsWithLetters.IsAlways(ten * ten, Signs.Positive, work));
+        // Nothing is kept for the next check.
+        var next = new Work(5000);
+        Assert.True(RootsWithLetters.IsAlways(Squares, Signs.Positive, next) && next.TooMuch);
+    }
+
+    /// <summary>(a + b)^4 + 1 is above 0. The kernel does not find that, and takes long for it.</summary>
+    [Fact]
+    public void AQuestionWithoutAnAnswerCountsForMore()
+    {
+        var (sum, work) = (PolynomialInNames.Letter('a') + PolynomialInNames.Letter('b'), new Work(100_000));
+        Assert.False(RootsWithLetters.IsAlways(sum * sum * sum * sum + 1, Signs.Positive, work));
+        Assert.True(work.TooMuch);
+    }
+
+    /// <summary>After too much work nothing is shown. That is no answer to the question, and it is not kept as one.</summary>
+    [Fact]
+    public void TooMuchWorkIsNoAnswer()
+    {
+        var work = new Work(10);
+        Assert.False(RootsWithLetters.IsAlways(Squares, Signs.Positive, work));
+        Assert.True(work.TooMuch);
+        Assert.NotNull(Given.Of([new(Squares, Signs.Negative), new(PolynomialInNames.Letter('a'), Signs.Positive)], work));
+        Assert.Null(Given.Of([new(Squares, Signs.Negative), new(PolynomialInNames.Letter('a'), Signs.Positive)], new Work(1_000_000)));
     }
 
     // The value of a term, for whole powers and no functions. A letter that a way has a value for must not be in it any more.

@@ -120,8 +120,7 @@ internal sealed class Given
         if (condition.Signs == Signs.NotZero) return false;
         var g = condition.Polynomial;
         if (g.Letters.Contains(PolynomialInNames.X)) g = RootsWithLetters.Put(g, PolynomialInNames.X, PolynomialInNames.Letter('e'), work);
-        // About the microseconds that the kernel takes, measured with one to eight letters.
-        return work.Allows(1000 + 8 * g.Terms.Count * Math.Pow(3, g.Letters.Count()), 0) && (condition.Signs == Signs.Zero ? RootsWithLetters.IsAlways(g, Signs.Positive) || RootsWithLetters.IsAlways(g, Signs.Negative) : RootsWithLetters.IsAlways(g, Signs.All & ~condition.Signs));
+        return condition.Signs == Signs.Zero ? RootsWithLetters.IsAlways(g, Signs.Positive, work) || RootsWithLetters.IsAlways(g, Signs.Negative, work) : RootsWithLetters.IsAlways(g, Signs.All & ~condition.Signs, work);
     }
 
     private static IEnumerable<Func<char, Sort>> Regions(List<char> letters)
@@ -142,7 +141,7 @@ internal sealed class Given
     /// <summary>Whether they hold for these numbers.</summary>
     public bool Hold(Func<char, Fraction> at) => Hold(Conditions, at);
 
-    private static bool Hold(List<Condition> conditions, Func<char, Fraction> at) => conditions.TrueForAll(one => one.Signs.HasFlag(one.Polynomial.At(letter => new(at(letter))).At(0).Sign switch { < 0 => Signs.Negative, 0 => Signs.Zero, _ => Signs.Positive }));
+    internal static bool Hold(List<Condition> conditions, Func<char, Fraction> at) => conditions.TrueForAll(one => one.Signs.HasFlag(one.Polynomial.At(letter => new(at(letter))).At(0).Sign switch { < 0 => Signs.Negative, 0 => Signs.Zero, _ => Signs.Positive }));
 
     /// <summary>Whether this holds wherever the other does, as each condition here is one there, or a weaker one.</summary>
     public bool Contains(Given other) => Conditions.TrueForAll(one => other.Conditions.Exists(there => there.Polynomial.Equals(one.Polynomial) && (there.Signs & ~one.Signs) == 0));

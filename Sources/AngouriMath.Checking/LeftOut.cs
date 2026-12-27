@@ -88,8 +88,8 @@ internal static class LeftOut
         bool IsNowhere(Term term) => HasNoValue(term) || Holes.Of(term, false, work).Any(hole => hole.Polynomial.IsZero && hole.Signs.HasFlag(Signs.Zero));
     }
 
-    /// <summary>Where an equation can hold for the engine only: both sides can have a real value, and for one of them the term has none.</summary>
-    public static List<string> OnlyForTheEngine(Translation translation, Entity left, Entity right)
+    /// <summary>Where an equation can hold for the engine only: both sides can have a real value, and for one of them the term has none. Parts where the answer is seen to be wrong come first.</summary>
+    public static List<string> OnlyForTheEngine(Translation translation, Entity left, Entity right, List<Entity> answer)
     {
         var parts = new Places(translation);
         foreach (var region in Regions([.. Translation.NamesIn(left, right).OrderBy(name => translation.LetterOf(name) != 'x').ThenBy(name => name, StringComparer.Ordinal)]))
@@ -98,21 +98,39 @@ internal static class LeftOut
             var (a, b) = (values.Of(left), values.Of(right));
             if (((a | b) & Sort.OnlyEngine) != 0 && (a & AnyReal) != 0 && (b & AnyReal) != 0) parts.Add(region, values.Reasons[0]);
         }
+        parts.PutFirst(IsWrong);
         return parts.Texts;
+
+        // Such as for x = 1 and a = 0 in a^x = 0, if 1 is not in the answer. The engine says so, and only the order depends on it.
+        bool IsWrong(Dictionary<string, Sort> region) => new[] { (1, 1), (2, 1), (1, 2) }.Any(sizes =>
+        {
+            var name = region.Keys.First();
+            Entity.Number.Complex? At(Entity e) => region.Aggregate((Entity?)e, (all, one) => all is null ? null : Translation.With(all, one.Key, (one.Key == name ? sizes.Item1 : sizes.Item2) * (one.Value == Sort.Negative ? -1 : one.Value == Sort.Zero ? 0 : 1))) is { } there ? Engine.Value(there) : null;
+            return At(left) is Entity.Number.Real value && value == At(right) && At(MathS.Var(name)) is { } x && !answer.Exists(one => At(one) == x);
+        });
     }
 
     /// <summary>Parts such as x &lt; 0, a = 0, by the reason why they are named.</summary>
     private sealed class Places(Translation translation)
     {
-        private readonly Dictionary<string, List<string>> parts = [];
+        private const int Most = 3;
+        private readonly Dictionary<string, List<Dictionary<string, Sort>>> parts = [];
 
         public void Add(Dictionary<string, Sort> region, string reason)
+            => (parts.TryGetValue(reason, out var list) ? list : parts[reason] = []).Add(region);
+
+        /// <summary>Changes the order where not all of them are in the text.</summary>
+        public void PutFirst(Func<Dictionary<string, Sort>, bool> isFirst)
         {
-            var where = string.Join(", ", region.Where(pair => pair.Value != Sort.InBoth).Select(pair => $"{translation.LetterOf(pair.Key)} {(pair.Value == Sort.Negative ? "<" : pair.Value == Sort.Zero ? "=" : ">")} 0"));
-            (parts.TryGetValue(reason, out var list) ? list : parts[reason] = []).Add(where);
+            foreach (var (reason, all) in parts.Where(part => part.Value.Count > Most).ToList())
+                parts[reason] = [.. all.Where(isFirst).Take(Most).ToList() is var first ? first.Concat(all.Except(first)) : all];
         }
 
-        public List<string> Texts => [.. parts.Select(part => $"{(part.Value.Count > 3 ? $"{string.Join("; ", part.Value.Take(3))}; and {part.Value.Count - 3} more parts" : string.Join("; ", part.Value))}: {part.Key}")];
+        // Without names there is one part, and it is everywhere.
+        public List<string> Texts => [.. parts.Select(part => $"{string.Join("; ", part.Value.Take(Most).Select(TextOf))}{(part.Value.Count > Most ? $"; and {part.Value.Count - Most} more parts" : "")}: {part.Key}".TrimStart(':', ' '))];
+
+        private string TextOf(Dictionary<string, Sort> region)
+            => string.Join(", ", region.Where(pair => pair.Value != Sort.InBoth).Select(pair => $"{translation.LetterOf(pair.Key)} {(pair.Value == Sort.Negative ? "<" : pair.Value == Sort.Zero ? "=" : ">")} 0"));
     }
 
     /// <summary>Whether the engine can have a real value for an entity where the conditions hold.</summary>
@@ -136,7 +154,7 @@ internal static class LeftOut
         return all;
     }
 
-    private static readonly Fraction[] Numbers = [0, 1, -1, 2, -2, new(1, 2), new(-1, 2), 3, -3, new(1, 3), new(-1, 3), new(7, 2), new(-7, 2), new(1, 10), new(-1, 10), 10, -10, 100, -100];
+    internal static readonly Fraction[] Numbers = [0, 1, -1, 2, -2, new(1, 2), new(-1, 2), 3, -3, new(1, 3), new(-1, 3), new(7, 2), new(-7, 2), new(1, 10), new(-1, 10), 10, -10, 100, -100];
 
     // A letter that the conditions give a value has that value in the terms, and is not a part of the point.
     private static string? Points(Translation translation, bool withX, (Entity Entity, Term Term, string Name) left, (Entity Entity, Term Term, string Name) right, bool isAntiderivative, Given.Way way, List<Given> holes)

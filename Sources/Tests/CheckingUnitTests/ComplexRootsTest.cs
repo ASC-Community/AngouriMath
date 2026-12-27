@@ -277,6 +277,8 @@ public class ComplexRootsTest(ITestOutputHelper output)
         "x^4 - x^2 - 2 = 0 has 4 different complex roots, 2 of them real; and the real roots of x^4 - x^2 - 2 = 0 are exactly: 0 + sqrt(2); one between -1.414213562515 and -1.414213562231; and roots that are not real are: 0 + sqrt(-1); 0 - sqrt(-1)")]
     [InlineData("x^2 = a", "{ sqrt(a), -sqrt(a) }", "for all complex a, the complex roots of x^2 - a = 0 are exactly: sqrt(a); -sqrt(a)")]
     [InlineData("x^2 + a^2 = 0", "{ i * a, -i * a }", "for all complex a, the complex roots of x^2 + a^2 = 0 are exactly: a*sqrt(-1); (-a)*sqrt(-1)")]
+    // Here a side does not have to be a real number.
+    [InlineData("x + sqrt(a) = sqrt(a)", "{ 0 }", "for all complex a, the complex roots of x = 0 are exactly: 0")]
     [InlineData("a * x = 0", "{ 0 provided not a = 0 }", "")]
     [InlineData("x + b = 0", "{ -1 provided b = 1, -b provided not b = 1 }", "for all complex b with b - 1 = 0, the complex roots of x + b = 0 are exactly: -1; and for all complex b with b - 1 != 0, the complex roots of x + b = 0 are exactly: -b")]
     public void Proved(string equation, string answer, string claim)

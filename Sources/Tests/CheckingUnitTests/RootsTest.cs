@@ -178,6 +178,11 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("x + b = 0", "{ -1 provided b = 1, -b provided not b = 1 }", "for all real b with b - 1 = 0, the real roots of x + b = 0 are exactly: -1; and for all real b with b - 1 != 0, the real roots of x + b = 0 are exactly: -b")]
     [InlineData("x^2 + 1 = 0", "{ 0 provided 1 > 2 }", "x^2 + 1 = 0 has no real roots")]
     [InlineData("x + a = 0", "{ i * i * a }", "for all real a, the real roots of x + a = 0 are exactly: -a")]
+    // Both sides are always real: sqrt(-1)^2 is -1, and a^2 is not below 0.
+    [InlineData("x = sqrt(a)^2", "{ a }", "for all real a, the real roots of x - a = 0 are exactly: a")]
+    [InlineData("x + sqrt(a^2 + b^2) = sqrt(a^2 + b^2)", "{ 0 }", "for all real a, b, the real roots of x = 0 are exactly: 0")]
+    // At x = 1 both sides are real.
+    [InlineData("x - 1 + sqrt(x) = sqrt(x)", "{ 1 }", "the real solutions of x - 1 + sqrt(x) = sqrt(x) are exactly: 1")]
     // All four cases, though ten pairs of conditions cannot hold together.
     [InlineData("x = 1", "{ 1 provided a > 0, 1 provided not a > 0, 1 provided a^2 + b^2 + 1 > 0 and a > 0, 1 provided not -b^2 - 1 < 0 }", "for all real a, b with a > 0, the real roots of x - 1 = 0 are exactly: 1; and for all real a, b with a <= 0, the real roots of x - 1 = 0 are exactly: 1")]
     [InlineData("x = 1", "{ 0 provided not a^2 + 1 > 0, 1 }", "for all real a, the real roots of x - 1 = 0 are exactly: 1")]
@@ -211,6 +216,11 @@ public class RootsTest(ITestOutputHelper output)
     // That a is not 0 follows from a^2, so it is not said too.
     [InlineData("(a * x - 1) * (x^2 - b) = 0", "{ a / a^2, sqrt(b), -sqrt(b) }", "a^2 = 0: a/(a^2) has no value | b < 0: sqrt(b) is not a real number")]
     [InlineData("x/a = b", "{ b / (1/a) }", "a = 0: the equation has no value")]
+    // The root is not in the polynomial any more. For a = -1 no side is a real number, so 0 is not a solution there.
+    [InlineData("x + sqrt(a) = sqrt(a)", "{ 0 }", "a < 0: the sides of the equation are not real numbers", "for all real a with a >= 0, the real roots of x = 0 are exactly: 0")]
+    [InlineData("x + sqrt(a) = sqrt(a)", "{ 0 provided a >= 0 }", "a < 0: the sides of the equation are not real numbers")]
+    [InlineData("x^2 + 2 * sqrt(a - b) = sqrt(4 * a - 4 * b) + 1", "{ 1, -1 }", "a - b < 0: the sides of the equation are not real numbers")]
+    [InlineData("x + sqrt(b/a) = sqrt(b/a)", "{ 0 }", "a^2 = 0: the equation has no value | a*b < 0: the sides of the equation are not real numbers")]
     // What is proved is said by its name, and not as an interval, also next to a number that only the engine knows.
     [InlineData("x^4 + 2*x = 0", "{ 0, (-2)^(1/3) }", "whether the other one is (-2) ^ (1/3): only the engine says so", "the real roots of x^4 + 2*x = 0 are exactly: 0; one between -1.259921050021 and -1.259921049768")]
     [InlineData("(x^3 + 2) * (x^3 + 3) * (x^2 - 2) = 0", "{ (-2)^(1/3), sqrt(2), (-3)^(1/3), -sqrt(2) }", "whether the other ones are (-2) ^ (1/3); (-3) ^ (1/3): only the engine says so",
@@ -310,6 +320,10 @@ public class RootsTest(ITestOutputHelper output)
     [InlineData("x^2 + a^2 = 0", "{ i * a, -i * a }", "i * a is not a real number, and the claim is about real ones")]
     [InlineData("(x^2 - 2)^40 = 0", "{ sqrt(2), -sqrt(2) }", "the degree is too high for numbers of this length")]
     [InlineData("x^101 = 0", "{ 0 }", "a power is above 100")]
+    // No side is a real number.
+    [InlineData("x + i = i", "{ 0 }", "i is not a real number that can be written exactly")]
+    [InlineData("x + 1 + sqrt(x) = sqrt(x)", "{ -1 }", "for x = -1 neither side has a real value")]
+    [InlineData("x + sqrt(-2) * a = sqrt(-2) * a", "{ 0 }", "no numbers for the letters were found for which all of it has a value")]
     public void NotChecked(string equation, string answer, string reason)
     {
         var result = Roots(equation, answer);

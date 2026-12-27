@@ -20,6 +20,7 @@ public static partial class AnswerCheck
     /// <summary>Checks that an answer lists all real solutions x of an equation, and nothing else. Other variables are real numbers too.</summary>
     /// <remarks>
     /// This is about an equation between two polynomials. For all others, see <see cref="Solutions"/>, such as for ln(x) = 1, and <see cref="SolutionsWithLetters"/>, such as for ln(x) = a.
+    /// A solution is a real number for which both sides have a real value, and these are equal.
     /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, take any real numbers for the other variables. Then the numbers in the answer are the real solutions of the equation.
     /// "a provided c" is in the answer where c holds. A rounded number is not said to be a solution. It stands for one: there is exactly one between the two fractions of the claim,
     /// which are 10^(-10) times the number away from it, or less, and rounded to the outside. This does not depend on how many digits the number has. If it has too few for that, and this is all that is against
@@ -45,11 +46,14 @@ public static partial class AnswerCheck
         if (translation.WhyNot is { } tooMany) return NotChecked(tooMany);
         var polynomial = new RootTranslation(translation);
         var all = elements.ToList();
-        if (polynomial.Polynomial(left - right) is not var (p, q))
+        var difference = polynomial.Polynomial(left - right);
+        // x + sqrt(a) = sqrt(a) is x = 0, but for a = -1 no side is a real number. If the difference has no root, both sides have the same one, or none of them has one.
+        var inRoot = !isComplex && polynomial.Of(left) is { Factor.IsZero: false } side ? side.Radicand * side.Under : 1;
+        if (difference is not var (p, q) || inRoot.Letters.Contains(PolynomialInNames.X) || RootsWithLetters.Number(inRoot) is { Sign: < 0 })
             return isComplex ? NotChecked(polynomial.WhyNot!) : InLetters(translation.Letters == "" ? new Solutions(left, right, x, translation, new(4_000_000)).Check(all) : WithLetters(), translation);
         if (translation.Letters != "" || all.Any(e => e is Providedf))
         {
-            var roots = new RootsWithLetters(p, q, translation, isComplex).Check(all);
+            var roots = new RootsWithLetters(p, q, inRoot, translation, isComplex).Check(all);
             // Such as c^(1/3) for x^3 = c, which is no root that the kernel knows for polynomials.
             return InLetters(roots is { Status: CheckStatus.NotChecked, Claim: "" } && !isComplex && translation.Letters != "" && WithLetters() is { Status: not CheckStatus.NotChecked } other ? other : roots, translation);
         }
