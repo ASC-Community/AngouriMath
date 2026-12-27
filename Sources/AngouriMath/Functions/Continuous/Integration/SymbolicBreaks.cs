@@ -411,14 +411,7 @@ namespace AngouriMath
                         foreach (var sixteenths in new[] { 8, 4, 12, 1, 15 })
                         {
                             var at = from + (to - from) * Number.Rational.Create(sixteenths, 16);
-                            var equation = WithItsRootSquared(At(At(zero.Substitute(x, at), way), others).InnerSimplified, parameter);
-                            // Another takes the solver seconds to decline.
-                            if (!IsPolynomialIn(parameter, equation))
-                                continue;
-                            var solutions = TreeAnalyzer.TryGetPolyLinear(equation, parameter, out var slope, out var intercept)
-                                ? new[] { (-intercept / slope).InnerSimplified }
-                                : EquationSolver.Solve(equation, parameter) is Set.FiniteSet solved ? solved : Enumerable.Empty<Entity>();
-                            foreach (var solution in solutions)
+                            foreach (var solution in SolutionsOf(WithItsRootsRaised(At(At(zero.Substitute(x, at), way), others).InnerSimplified, parameter), parameter))
                                 if (solution.Evaled is Number.Real { IsFinite: true } value
                                     && Sample(new(others) { [parameter] = value }, way, from, to) is var (values, start, end)
                                     && IsSmall(At(zero.Substitute(x, at), values).Evaled))
@@ -426,19 +419,54 @@ namespace AngouriMath
                         }
             }
 
+            /// <summary>The solutions of an <paramref name="equation"/> of a low degree in <paramref name="parameter"/>, and none of another, which takes the solver seconds.</summary>
+            private static IEnumerable<Entity> SolutionsOf(Entity equation, Variable parameter)
+            {
+                const int HighestDegree = 4;
+                if (!equation.ContainsNode(parameter) || !TreeAnalyzer.TryGetPolynomial(equation, parameter, out var monomials))
+                    return Enumerable.Empty<Entity>();
+                // Terms that cancel leave a leading coefficient of 0, and -b/a - 4 is zero where -b - 4 a is.
+                var terms = monomials.Where(static pair => pair.Value.Evaled != Number.Integer.Zero).OrderBy(static pair => pair.Key).ToList();
+                if (terms.Count == 0)
+                    return Enumerable.Empty<Entity>();
+                var least = terms[0].Key.Sign < 0 ? terms[0].Key : EInteger.Zero;
+                if (terms[terms.Count - 1].Key.Subtract(least).CompareTo(EInteger.FromInt32(HighestDegree)) > 0)
+                    return Enumerable.Empty<Entity>();
+                equation = terms.Select(pair => pair.Key == least ? pair.Value : pair.Value * MathS.Pow(parameter, pair.Key.Subtract(least))).Aggregate(static (sum, term) => sum + term).InnerSimplified;
+                return TreeAnalyzer.TryGetPolyLinear(equation, parameter, out var slope, out var intercept) ? new[] { (-intercept / slope).InnerSimplified }
+                    : EquationSolver.Solve(equation, parameter) as Set.FiniteSet ?? Enumerable.Empty<Entity>();
+            }
+
             /// <summary>
             /// <c>u^2 - v^2 r</c> for an <paramref name="equation"/> <c>u + v sqrt(r)</c> with <paramref name="parameter"/> in <c>r</c>,
-            /// which is zero where that is, and where <c>u - v sqrt(r)</c> is; and any other as it is.
+            /// which is zero where that is, and where <c>u - v sqrt(r)</c> is; so for a polynomial in
+            /// the root, for another root, and for the one within it. Any other as it is.
             /// </summary>
-            private static Entity WithItsRootSquared(Entity equation, Variable parameter)
+            private static Entity WithItsRootsRaised(Entity equation, Variable parameter)
             {
-                var root = equation.Nodes.FirstOrDefault(node => node is Powf(var radicand, Number.Rational { Denominator: var index }) && index == 2 && radicand.ContainsNode(parameter));
-                if (root is not Powf(var under, Number.Rational power))
-                    return equation;
-                var t = Variable.CreateUnique(equation, "t");
-                return TreeAnalyzer.TryGetPolyLinear(equation.Substitute(root, t), t, out var v, out var u)
-                    ? (MathS.Sqr(u) - MathS.Sqr(v) * MathS.Pow(under, power * 2)).InnerSimplified : equation;
+                const int MostRoots = 3;
+                for (var raised = 0; raised < MostRoots; raised++)
+                {
+                    if (equation.Nodes.FirstOrDefault(node => IsARootOf(parameter, node)) is not Powf(var radicand, Number.Rational { Numerator: var numerator, Denominator: var index }) root)
+                        break;
+                    var t = Variable.CreateUnique(equation, "t");
+                    if (!TreeAnalyzer.TryGetPolynomial(equation.Substitute(root, t).InnerSimplified, t, out var monomials)
+                        || monomials.Keys.Any(power => power.Sign < 0 || index != 2 && power.CompareTo(EInteger.One) > 0))
+                        break;
+                    // Of a square root the even powers are free of it, and the odd ones are so but for one.
+                    var square = MathS.Pow(radicand, numerator);
+                    Entity Part(int odd) => monomials.Where(pair => pair.Key.IsEven == (odd == 0)).Select(pair => pair.Key < 2 ? pair.Value : pair.Value * MathS.Pow(square, (pair.Key - odd) / 2))
+                        .Aggregate((Entity)Number.Integer.Zero, static (sum, term) => sum + term);
+                    var (u, v) = (Part(0), Part(1));
+                    var (left, right) = (MathS.Pow(-u, index), MathS.Pow(v, index));
+                    var power = MathS.Pow(radicand, numerator.IsNegative ? -numerator : numerator);
+                    // What is found is tried in the equation itself.
+                    equation = WithoutConditions((numerator.IsNegative ? left * power - right : left - right * power).InnerSimplified);
+                }
+                return equation;
             }
+
+            private static bool IsARootOf(Variable parameter, Entity node) => node is Powf(var radicand, Number.Rational and not Number.Integer) && radicand.ContainsNode(parameter);
 
             /// <summary>Whether <paramref name="expr"/> grows without bound as <c>x</c> nears <paramref name="at"/>.</summary>
             private bool IsUnboundedAt(Entity expr, Dictionary<Variable, Entity> values, Entity at)
@@ -709,8 +737,7 @@ namespace AngouriMath
                     {
                         var others = parameters.Where(other => other != parameter).Select((other, i) => (other, i))
                             .ToDictionary(pair => pair.other, pair => OfEachSign(pool, k, pair.i));
-                        var borders = sides.Select(side => WithItsRootSquared(At(side, others).InnerSimplified, parameter)).Where(side => IsPolynomialIn(parameter, side))
-                            .SelectMany(side => EquationSolver.Solve(side, parameter) as Set.FiniteSet ?? Enumerable.Empty<Entity>())
+                        var borders = sides.SelectMany(side => SolutionsOf(WithItsRootsRaised(At(side, others).InnerSimplified, parameter), parameter))
                             .Select(static border => border.Evaled).OfType<Number.Real>().Where(static border => border.IsFinite)
                             .Distinct().OrderBy(static border => border.EDecimal).ToList();
                         // One below them all, and one above each.
@@ -769,11 +796,9 @@ namespace AngouriMath
                 {
                     foreach (var equality in EquationsOf(At(given!, way).InnerSimplified))
                         foreach (var parameter in parameters)
-                            if (IsPolynomialIn(parameter, equality.Left - equality.Right)
-                                && EquationSolver.Solve(equality.Left - equality.Right, parameter) is Set.FiniteSet solutions)
-                                foreach (var solution in solutions.Select(WithoutConditions))
-                                    if (solution.Vars.All(name => name.IsConstant || name != parameter && parameters.Contains(name)))
-                                        yield return new(way.ToDictionary(pair => pair.Key, pair => pair.Value.Substitute(parameter, solution).InnerSimplified)) { [parameter] = solution };
+                            foreach (var solution in SolutionsOf(equality.Left - equality.Right, parameter).Select(WithoutConditions))
+                                if (solution.Vars.All(name => name.IsConstant || name != parameter && parameters.Contains(name)))
+                                    yield return new(way.ToDictionary(pair => pair.Key, pair => pair.Value.Substitute(parameter, solution).InnerSimplified)) { [parameter] = solution };
                 }
             }
 
@@ -1038,13 +1063,22 @@ namespace AngouriMath
                                 : At(to, values).Evaled is Number.Real { IsFinite: false } end ? end.IsPositive ? from + 1 : from - 1
                                 : (from + to) / 2;
                             var others = OthersThan(parameter, values, way);
-                            var equation = At(At(at - middle, way), others).InnerSimplified;
+                            // ln(u) is that where u is a power of e, and e^u where it is a logarithm.
+                            var equation = At(At(at switch
+                            {
+                                Logf(var @base, var antilogarithm) when !@base.Vars.Any() => antilogarithm - MathS.Pow(@base, middle),
+                                Powf(var @base, var power) when !@base.Vars.Any() => power - MathS.Log(@base, middle),
+                                _ => at - middle
+                            }, way), others).InnerSimplified;
                             // sqrt(a^2 - 4 b) is 0 where a = sqrt(4 b), and the solver took seconds to say so.
                             if (way.Count > 0)
                                 equation = WithItsZeroRadicandsTaken(equation);
-                            if (!equation.ContainsNode(parameter) || EquationSolver.Solve(equation, parameter) is not Set.FiniteSet solutions)
+                            equation = WithItsRootsRaised(equation, parameter);
+                            if (!equation.ContainsNode(parameter))
                                 continue;
-                            foreach (var solution in solutions)
+                            // One with a root left in it does not come to an end: that of sqrt(b^2 - 4 c) in another root.
+                            foreach (var solution in IsPolynomialIn(parameter, equation) || equation.Nodes.Any(node => IsARootOf(parameter, node))
+                                ? SolutionsOf(equation, parameter) : EquationSolver.Solve(equation, parameter) as Set.FiniteSet ?? Enumerable.Empty<Entity>())
                                 if (solution.Evaled is Number.Real { IsFinite: true }
                                     && new Dictionary<Variable, Entity>(others) { [parameter] = solution } is var halfway
                                     && Sample(halfway, way, from, to) is { } sample && IsThere(halfway)
@@ -1098,11 +1132,14 @@ namespace AngouriMath
                     numericPoles.Add((at, number));
                     return true;
                 }
-                // Real at the few samples of such a case is not real for all of it: sqrt(-c/b), where a x^4 + b x^2 + c is zero for a = 0.
-                // The case itself says that of sqrt(n^2 - 4 m), where 4 m = n^2 and where 4 m < n^2.
-                var canBeNotReal = isReadAtFewValues && WhereReal(at)?.Nodes.OfType<ComparisonSign>().Select(static sign => sign.DirectChildren[0] - sign.DirectChildren[1])
-                    .Any(side => samples.Any(sample => !IsSmall(At(side, sample.Values).Evaled)) && !given!.Nodes.OfType<ComparisonSign>()
-                        .Any(sign => WithoutConditions((side / (sign.DirectChildren[0] - sign.DirectChildren[1])).Simplify()) is Number.Real)) == true;
+                // Real at the samples is not real for all of the case: sqrt(-c/b), where a x^4 + b x^2 + c is zero for a = 0, and
+                // sqrt(b^2 - 4 (c - 100)). The case itself says that of sqrt(n^2 - 4 m), where 4 m = n^2 and where 4 m < n^2, and that
+                // of sqrt(-1/a), where a < 0.
+                var whereReal = real ? WhereReal(at) : null;
+                if (isReadAtFewValues && real && whereReal is null && !IsRealForRealNames(at))
+                    return false;
+                var canBeNotReal = whereReal?.Nodes.OfType<ComparisonSign>().Select(static sign => sign.DirectChildren[0] - sign.DirectChildren[1])
+                    .Any(side => samples.Any(sample => !IsSmall(At(side, sample.Values).Evaled)) && !IsSaidByTheCase(side)) == true;
                 if (NotBetween(zero, at, from, to, real && !canBeNotReal, start, finish) is not { } apart)
                     return false;
                 // Where a coefficient the root is written over is 0 the root is another, or there is none, so that part of its
@@ -1114,6 +1151,11 @@ namespace AngouriMath
                     apart = Negated(part) | apart;
                 conditions.Add(continuous is null ? apart : continuous | apart);
                 return true;
+
+                // Where it is a number times what the case compares with 0, or over it, or times its root.
+                bool IsSaidByTheCase(Entity side)
+                    => given?.Nodes.OfType<ComparisonSign>().Select(static sign => sign.DirectChildren[0] - sign.DirectChildren[1])
+                        .Any(said => new[] { side / said, side * said, MathS.Sqr(side) / said }.Any(static ratio => WithoutConditions(ratio.Simplify()) is Number.Real)) == true;
 
                 // sqrt(a x^2 + 1) is real up to 1/sqrt(-a) and not past it. The limits either side of a break written with a
                 // radical take seconds, to say what a value off the real line steps by.
@@ -1265,10 +1307,13 @@ namespace AngouriMath
                     || (at.Evaled is Number.Real value ? !IsBetween(value, start, end)
                         : start.IsFinite || end.IsFinite || start == end || WhereReal(at) != Boolean.True))
                     return null;
-                var before = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Left);
+                // With a letter in it one not decided in a few limits is not decided in the most either, after gigabytes.
+                const int FewLimits = 20;
+                var limits = parameters.Count > 0 ? FewLimits : LimitsAtABound;
+                var before = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Left, limits: limits);
                 if (before.IsNaN || before.Nodes.Any(node => node is Limitf))
                     return null;
-                var after = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Right);
+                var after = LimitAtTheBound(antiderivative, x, at, ApproachFrom.Right, limits: limits);
                 if (after.IsNaN || after.Nodes.Any(node => node is Limitf))
                     return null;
                 if (before == after)
@@ -1292,11 +1337,13 @@ namespace AngouriMath
                             break;
                         // The square root of an even power.
                         case Powf(Powf(_, Number.Integer { EInteger.IsEven: true }), Number.Rational):
+                        // The cube root of a negative number is the real one.
+                        case Powf(_, Number.Rational power) when Numerics.IntervalEvaluation.TheRealRootIsTaken(power) is not null:
                             break;
                         case Powf(var radicand, Number.Rational):
                             condition &= new GreaterOrEqualf(radicand, Number.Integer.Zero);
                             break;
-                        case Powf(Number.Real { IsPositive: true }, _):
+                        case Powf(var @base, _) when @base.Evaled is Number.Real { IsPositive: true }:
                             break;
                         case Logf(var @base, var antilogarithm) when @base.Evaled is Number.Real { IsPositive: true }:
                             condition &= new Greaterf(antilogarithm, Number.Integer.Zero);
@@ -1370,7 +1417,10 @@ namespace AngouriMath
             private bool Implicit(Entity antiderivative, Entity zero, Entity from, Entity to,
                 List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> samples)
             {
-                if (!samples.Concat(WithAZeroBetween(zero, from, to, samples).Select(static sample => (sample.Values, sample.From, sample.To)))
+                // Each costs tens of megabytes where the antiderivative goes through its zero without a break, as that of the integral
+                // of tan(x)/(cos(x)^2 (a tan(x)^4 + b tan(x)^2 + c)) does through those of b tan(x)^2 + c.
+                const int MostWithAZeroBetween = 60;
+                if (!samples.Concat(WithAZeroBetween(zero, from, to, samples).Take(MostWithAZeroBetween).Select(static sample => (sample.Values, sample.From, sample.To)))
                         .Concat(FurtherSamples(from, to)).Any(sample => BreaksBetween(antiderivative, zero, sample)))
                     return true;
                 if (HasOneSign(zero, from, to) is not { } apart)
@@ -1443,7 +1493,8 @@ namespace AngouriMath
                 for (var k = 1; k < Parts; k++)
                 {
                     if (read[k].Modulus is not { } here || read[k - 1].Modulus is not { } left || read[k + 1].Modulus is not { } right
-                        || here.CompareTo(left) > 0 || here.CompareTo(right) > 0)
+                        || here.CompareTo(left) > 0 || here.CompareTo(right) > 0 || here.CompareTo(left) == 0 && here.CompareTo(right) == 0)
+                        // One of a constant is the least everywhere, and is not looked for.
                         continue;
                     var (a, b) = (read[k - 1].At.EDecimal, read[k + 1].At.EDecimal);
                     for (var step = 0; step < 120; step++)

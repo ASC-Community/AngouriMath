@@ -85,6 +85,14 @@ for that range has a square root in it. It is solved now. An answer without case
 Where the integral has a value it is the one of before, but where the numerator is zero at the pole as well: that of
 `(x - 1/2)/(x^2 - a + 30)` over `[0, 1]` is `ln(3)` for `a = 121/4`, and has no value there now.
 
+Some integrals that 2.11.5 answered are unevaluated now, as the pole cannot be kept out by a condition, or a case has no value
+where the integral has one. With the numbers put in, they have their values.
+
+| Input | At | Was (2.11.5) | Now |
+|---|---|---|---|
+| `integral(sin(x)/(cos(x)^2+c-30), x, 0, t)` | `c = 31`, `t = 1` | `0.29003…` | unevaluated |
+| `integral(1/((x+a)*sqrt(x+b)), x, 0, +oo)` | `a = 1`, `b = 2` | no value | unevaluated; it is `1.76274…` |
+
 [#3243](https://github.com/asc-community/AngouriMath/issues/3243)
 
 ## 2.11.5 — since 2.11.4

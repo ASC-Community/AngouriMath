@@ -339,6 +339,21 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1 / ((x^2 - a + 30) (x^2 - b + 25))", "0", "1", "a = 29, b = 20", 0.149332372820980360)]
         [InlineData("1 / ((x^2 - a + 30) (x^2 + 25))", "0", "1", "a = 61/2", null)]
         [InlineData("1 / ((x^2 - a + 30) (x^2 + 25))", "0", "1", "a = 3", 0.00144471127300097664)]
+        // The equation for the pole has a root within a root, which the solver does not come to an end with.
+        [InlineData("x^3 / (x^4 + (b + 1) x^2 + c)", "0", "1", "b = 1, c = 1", 0.0965735902799726547)]
+        [InlineData("x^3 / (x^4 + (b + 1) x^2 + c)", "0", "1", "b = -5/2, c = 1/4", null)]
+        [InlineData("x^2 / (x^12 + b x^6 + c - 30)", "0", "1", "b = 1, c = 31", 0.242700971075193962)]
+        // The pole at e^sqrt(-25 - b) is not real for b = -24, and is outside the bounds or between them for b = -26.
+        [InlineData("ln(x) / (x (ln(x)^2 + b + 25) (ln(x)^2 + c - 100))", "1", "t", "b = -24, c = 101, t = 2", 0.162265539467079502)]
+        [InlineData("ln(x) / (x (ln(x)^2 + b + 25) (ln(x)^2 + c - 100))", "1", "t", "b = -26, c = 99, t = 2", 0.462376865605142676)]
+        [InlineData("ln(x) / (x (ln(x)^2 + b + 25) (ln(x)^2 + c - 100))", "1", "t", "b = -26, c = 99, t = 4", null)]
+        // The pole there is real at every value from the list, and not where (b - 100)^2 < 4 (c - 100).
+        [InlineData("1 / (x (ln(x)^4 + (b - 100) ln(x)^2 + c - 100))", "1/2", "3", "b = 403/4, c = 508/5", 0.934343082101478797)]
+        [InlineData("1 / (x (ln(x)^4 + (b - 100) ln(x)^2 + c - 100))", "1/2", "3", "b = 98, c = 1009/10", null)]
+        // The pole is at the cube root of a negative number, which is real.
+        [InlineData("x^2 / (x^6 + b x^3 + c)", "-2", "t", "b = 2, c = 1, t = 0", null)]
+        [InlineData("x^2 / (x^6 + b x^3 + c)", "-2", "t", "b = 9/8, c = 1/8, t = 0", null)]
+        [InlineData("x^2 / (x^6 + b x^3 + c)", "-2", "t", "b = 1, c = 1, t = 0", 0.761884571839183)]
         public void Issue3243_APoleAtFewValuesOfTheLettersIsSeen(string integrand, string from, string to, string at, double? expected)
             => HasTheValueAt(at, expected, Integral(integrand, from, to));
     }
