@@ -93,7 +93,7 @@ public static class ForEveryX
     }
 
     // A letter that is equal to a term gets no number of its own.
-    private static char[] Names(string letters, TermCondition[] conditions) => [.. letters.Prepend('x').Distinct().Where(name => !conditions.Any(condition => condition.Relation == "=" && condition.Left == Term.Letter(name)))];
+    internal static char[] Names(string letters, TermCondition[] conditions) => [.. letters.Prepend('x').Distinct().Where(name => !conditions.Any(condition => condition.Relation == "=" && condition.Left == Term.Letter(name)))];
 
     // Conditions such as 2 < x and x < 3 need other numbers. Nothing depends on them, as each condition is checked at each point.
     private static IEnumerable<Rational[]> Points(char[] names, TermCondition[] conditions)
@@ -144,10 +144,12 @@ public static class ForEveryX
 
     // The claim is about those x only for which this other term has a value too. For 0 that is each x.
     // Its parts, and those of a derivative, tell signs as well as those of the two sides.
-    private static Finding AreEqual(Term left, Term right, Term other, string leftIs, string rightIs, string letters, TermCondition[] conditions, Rational? example = null)
+    internal static Finding AreEqual(Term left, Term right, Term other, string leftIs, string rightIs, string letters, TermCondition[] conditions, Rational? example = null, bool withX = true)
     {
         var difference = left - right;
         var names = Names(letters, conditions);
+        // For two sides without x, it is not among the numbers of an example, unless there is no other letter.
+        if (!withX && names.Length > 1) names = names[1..];
         var points = Points(names, conditions);
         var where = TermCondition.AllHold(conditions);
         if (conditions.Length > 0) other += where;
@@ -157,7 +159,7 @@ public static class ForEveryX
             if (At(names, point, other, 64) is not null && At(names, point, difference, 64) is { } number)
                 if (Refuted(number, point) is { } refuted) return refuted;
                 else hasValue.Add(point);
-        var none = names.Length == 1 ? "no x was found" : "no numbers for the letters were found";
+        var none = names is ['x'] ? "no x was found" : "no numbers for the letters were found";
         if (hasValue.Count == 0) return new Finding.Unknown(conditions.Length == 0 ? $"{none} for which all of it has a value"
             : points.Any(point => At(names, point, where, 64) is not null) ? $"{none} for which the conditions hold and all of it has a value"
             : $"{none} for which the conditions hold, so the claim may be about nothing");

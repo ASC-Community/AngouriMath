@@ -109,6 +109,8 @@ internal sealed class Algebra
             case Term.SquareRoot(var a) when SignOf(a) > 0 && Ln(a) is { } ln && Times(new Rational(1, 2), ln) is { } half: return Exp(half);
             case Term.Sine(var a) when Read(a) is { } angle: return OfEqual(term, angle, () => SineOrCosine(false, angle));
             case Term.Cosine(var a) when Read(a) is { } angle: return OfEqual(term, angle, () => SineOrCosine(true, angle));
+            // With letters, a/a is 1, and arctan 1 has an enclosure.
+            case Term.Arctangent(var a and not Term.Constant) when Read(a) is { Factors: [], Size: var number }: return Read(Term.Arctan(number));
             default: return AsLetter(term);
         }
     }

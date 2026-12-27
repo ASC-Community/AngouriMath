@@ -28,6 +28,8 @@ namespace AngouriMath.Kernel.Json;
 /// f may have no value for a few x, such as 1/sqrt(x) for 0. The integral is an improper one then, and the claim says so.
 /// {"integral_of": "1/x", "from": "-1", "to": "1", "is": "none", "pole": "0"} claims that there is no such integral either, as f has a pole at that x.
 /// {"integral_of": "1/x", "from": "1", "to": "infinity", "is": "none"} is the same claim for an integral that grows without limit at an end. An "antiderivative" that does so can help.
+/// With other letters than x, "for_all" is a list of these, and there may be conditions: {"integral_of": "1/x", "from": "a", "to": "b", "is": "ln(b/a)", "antiderivative": "ln(x)", "for_all": ["a", "b"], "if": ["a > 0", "b > 0"]}.
+/// Then the claim is that for all numbers for the letters for which the conditions hold, f has a value for every x from a to b, and the integral is this. It needs the "antiderivative", and no end may be infinity.
 /// The answer has a "status": "proved", "refuted" with a "reason", "unknown" where neither is proved, or "declined" with a "reason" where
 /// the request cannot be read.
 /// "claim" says in full what was checked, from what was read and not from the request, so that a misreading is visible.
@@ -42,7 +44,7 @@ public static class Claims
             var json = Object(request);
             if (json.FirstOrDefault(part => HasNextArgument(part.Value)).Key is { } both)
                 throw new NotReadException($"\"{both}\" has '</' in it, so it seems to hold the next argument too: send each argument by itself");
-            if (json.ContainsKey("integral_of")) return Integral(json);
+            if (json.ContainsKey("integral_of")) return json.ContainsKey("for_all") ? IntegralWithLetters(json) : Integral(json);
             if (json.ContainsKey("solution")) return ClaimsAboutInequalities.Check(json);
             if (json.ContainsKey("for_all")) return EqualForEveryX(json);
             if (json.ContainsKey("relation")) return Comparison(json);
@@ -200,13 +202,40 @@ public static class Claims
 
         Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
 
-        IntegralEnd End(string part) => Text(json[part], part).Trim().ToLowerInvariant() switch
-        {
-            "infinity" or "+infinity" or "inf" or "+inf" or "oo" or "+oo" or "\u221e" or "+\u221e" => IntegralEnd.Infinity,
-            "-infinity" or "-inf" or "-oo" or "-\u221e" => IntegralEnd.MinusInfinity,
-            _ => Read(part, numbers)
-        };
+        IntegralEnd End(string part) => InfiniteEnd(Text(json[part], part)) ?? Read(part, numbers);
     }
+
+    private static string IntegralWithLetters(JsonObject json)
+    {
+        foreach (var (key, _) in json)
+            if (key is not ("integral_of" or "from" or "to" or "is" or "antiderivative" or "for_all" or "if")) throw new NotReadException($"'{key}' is not known: an integral with letters has \"integral_of\", \"from\", \"to\", \"is\", \"antiderivative\", \"for_all\" and \"if\"");
+        // x is the variable of the integral, and the claim is not for all x. If it is in the list, that says nothing.
+        var letters = Letters([.. (json["for_all"] as JsonArray ?? throw new NotReadException("for an integral, \"for_all\" has to be a list of the letters in it other than x, as in [\"a\", \"b\"]")).Select(letter => Text(letter, "a letter"))], false);
+        if (letters == "") throw new NotReadException("\"for_all\" has no letter other than x: leave it out if there is none, as x is the variable of the integral");
+        var (withX, others) = (new TermArithmetic(withX: true, letters), new TermArithmetic(letters: letters));
+        var conditions = Conditions.Read(json["if"] ?? new JsonArray(), others, letters, false);
+        foreach (var (letter, given) in others.Given) withX.Given[letter] = given;
+        var f = Read("integral_of", withX);
+        var (a, b, value) = (End("from"), End("to"), Read("is", others));
+        // The claim is not about F, so a power in F is not part of it.
+        var note = withX.HasPowerForAbove0Only || others.HasPowerForAbove0Only ? PowerNote("base", "exponent") : "";
+        var F = json.ContainsKey("antiderivative") ? Read("antiderivative", withX) : null;
+        if (withX.Functions + others.Functions > 50) throw new NotReadException("checking this would take too long: it has more than 50 different functions and roots");
+        var all = string.Join(", ", letters.AsEnumerable()) + Conditions.Text(conditions, ref note);
+        return Answer(Kernel.IntegralWithLetters.Is(f, a, b, value, F, letters, conditions), $"for every real {all}: the integral of {f} by x from {a} to {b} is {value}{note}");
+
+        Term Read(string part, TermArithmetic arithmetic) => new Reader<CountedTerm>(Text(json[part], part), arithmetic).Read().Term;
+
+        IntegralEnd End(string part) => InfiniteEnd(Text(json[part], part)) ?? Read(part, others);
+    }
+
+    // Null for a number.
+    private static IntegralEnd? InfiniteEnd(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "infinity" or "+infinity" or "inf" or "+inf" or "oo" or "+oo" or "\u221e" or "+\u221e" => IntegralEnd.Infinity,
+        "-infinity" or "-inf" or "-oo" or "-\u221e" => IntegralEnd.MinusInfinity,
+        _ => null
+    };
 
     private static string All<T>(Polynomial p, string kind, IEnumerable<T> roots, Func<T, long> size, Func<Polynomial, IEnumerable<T>, Finding> check)
     {
