@@ -208,7 +208,7 @@ namespace AngouriMath
             }
             // https://github.com/asc-community/AngouriMath/issues/3246
             var taken = new System.Lazy<Entity?>(() => AcrossTheRangeOfACase(antiderivative, x, from, to, given, integrand));
-            if (WhereNoLogarithmOverARootSteps(antiderivative, x, from, to, given, taken) is not { } uncrossed)
+            if (WhereNothingStepsAtItsCut(antiderivative, x, from, to, given, taken) is not { } uncrossed)
                 return null;
             var found = taken.Value;
             return found is null or { IsNaN: true } || uncrossed == Boolean.True ? found : new Providedf(found, uncrossed);

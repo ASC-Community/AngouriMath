@@ -519,6 +519,42 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1 / ((x^2 + 1) sqrt(x^2 + a + b))", "-oo", "t", "a = -1, b = 1/4, t = -1", 0.4452151099536981, 0d)]
         [InlineData("1 / ((x^2 + 1) sqrt(b x^2 + a))", "-oo", "+oo", "a = 4, b = 1", 1.2091995761561452, 0d)]
         public void Issue3246_ALogarithmOverARootDoesNotStepBetweenTheBounds(string integrand, string from, string to, string at, double? re, double? im)
+            => HasTheComplexValueAt(integrand, from, to, at, re, im);
+
+        // arctan(ln(x)) steps by pi at -1, and an arctangent or a logarithm over a root also where the letter is outside the root or only in a bound.
+        // https://github.com/asc-community/AngouriMath/issues/3247
+        [Theory]
+        [InlineData("1 / (x (ln(x)^2 + a))", "s", "t", "a = 1, s = -3, t = -1/2", null, null)]
+        [InlineData("1 / (x (ln(x)^2 + a))", "s", "t", "a = 2, s = 1/2, t = 3", 0.7892555866616592, 0d)]
+        [InlineData("1 / (x (ln(x)^2 + 1))", "s", "t", "s = -3, t = -1/2", null, null)]
+        [InlineData("1 / (x (ln(x)^2 + 1))", "s", "t", "s = 2, t = 3", 0.2262409743279427, 0d)]
+        [InlineData("ln(x) / (x (ln(x)^2 + a))", "s", "t", "a = 1, s = -3, t = -1/2", null, null)]
+        [InlineData("ln(x) / (x (ln(x)^2 + a))", "s", "t", "a = 1, s = 1/2, t = 3", 0.1996314347671317, 0d)]
+        [InlineData("1 / (x (ln(x) + a))", "s", "t", "a = -1, s = -3, t = -1/2", 0.1270078383332424, 0.5256954270645865)]
+        [InlineData("1 / (sqrt(x^2 - 4) (x^2 + 1))", "s", "t", "s = -1, t = 5", null, null)]
+        [InlineData("1 / (sqrt(x^2 - 4) (x^2 + 1))", "s", "t", "s = 0, t = 5", 0.1947456969186121, -0.7024814731040726)]
+        [InlineData("1 / ((a x + 1) sqrt(x + 1))", "s", "t", "a = -4, s = -3/2, t = 0", null, null)]
+        [InlineData("1 / ((a x + 1) sqrt(x + 1))", "s", "t", "a = 1/2, s = 0, t = 3", 1.2870022175865687, 0d)]
+        [InlineData("1 / ((x^2 + a) sqrt(x^2 - 1))", "s", "t", "a = 3, s = -2, t = 1/2", null, null)]
+        [InlineData("1 / ((x^2 + a) sqrt(x^2 - 1))", "s", "t", "a = 3, s = 2, t = 3", 0.0500160732860148, 0d)]
+        [InlineData("sqrt(b x^2 + a) / (x^2 + 4)", "s", "t", "a = 4, b = -1/4, s = 2, t = 3", 0.1546012302287911, 0d)]
+        [InlineData("sqrt((a - x) / (a + x))", "s", "t", "a = -1, s = 3/2, t = 2", 0d, 0.9685510656245923)]
+        [InlineData("arctan(a * sqrt(x^2 - 1))", "s", "t", "a = 3, s = -2, t = 3/2", null, null)]
+        public void Issue3247_NothingStepsAtItsCutBetweenTheBounds(string integrand, string from, string to, string at, double? re, double? im)
+            => HasTheComplexValueAt(integrand, from, to, at, re, im);
+
+        // Left unevaluated, it has its value once the letter is a number. https://github.com/asc-community/AngouriMath/issues/3247
+        [Fact]
+        public void Issue3247_AStepBetweenNumbersLeavesTheIntegral()
+        {
+            var integral = Integral("1 / (x (ln(x)^2 + a))", "-3", "-1/2");
+            Assert.IsType<Integralf>(integral);
+            var value = Assert.IsAssignableFrom<Number.Complex>(integral.Substitute("a", 1).Evaled);
+            Assert.Equal(0.180943077233970, (double)value.RealPart.EDecimal, 9);
+            Assert.Equal(0.023403974675115, (double)value.ImaginaryPart.EDecimal, 9);
+        }
+
+        private static void HasTheComplexValueAt(string integrand, string from, string to, string at, double? re, double? im)
         {
             var integral = Integral(integrand, from, to);
             Assert.DoesNotContain(integral.Nodes, node => node is Integralf);

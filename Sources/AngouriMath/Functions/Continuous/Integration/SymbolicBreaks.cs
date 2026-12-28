@@ -792,8 +792,8 @@ namespace AngouriMath
                 foreach (var sample in breaks.Samples(from, to))
                     yield return sample;
                 var further = new List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)>();
-                breaks.BesideTheBorders(antiderivative.Nodes.OfType<Powf>().Where(node => node.Exponent is not Number.Integer && HoldsARootOver(node, x)).Distinct()
-                    .SelectMany(root => new[] { root.Base.Substitute(x, from), root.Base.Substitute(x, to) }), from, to, further);
+                breaks.BesideTheBorders(antiderivative.Nodes.Select(node => RealWhereNotNegative(node, x)).OfType<Entity>().Distinct()
+                    .SelectMany(radicand => new[] { radicand.Substitute(x, from), radicand.Substitute(x, to) }), from, to, further);
                 foreach (var sample in further)
                     yield return sample;
             }
