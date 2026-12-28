@@ -58,8 +58,8 @@ the integral has one. Now the case has the limit there, where one is found and a
 | `integral(sgn(x)/(x^2+a*x+b), x, t, +oo)` | `a = 6`, `b = 8`, `t = -3/2` | `NaN` | `-0.11157…` |
 
 Where no limit is found, a case that is right as it is written stays, and the case without a value stays `NaN` beside it, also where the
-integral is finite. Where no case is right as it is written, the integral is unevaluated now, and was `NaN`. Three integrals lost a value
-that was right at `b = a^2/4` or `b = 0` alone. With the numbers put in, each has its value.
+integral is finite. Where no case is right as it is written, the integral is unevaluated now, and was `NaN`. A few integrals lost a value
+that was right at one value of a letter alone, as at `b = a^2/4`, `b = 0` or `a = 0`. With the numbers put in, those below have their value.
 
 | Input | At | Was (2.11.6) | Now |
 |---|---|---|---|
@@ -68,6 +68,7 @@ that was right at `b = a^2/4` or `b = 0` alone. With the numbers put in, each ha
 | `integral(x^2/(x^2+a*x+b)^2, x, -oo, 0)` | `a = -2`, `b = 1` | `1/3` | unevaluated |
 | `integral(1/(x^2+a*x+b)^3, x, -oo, -1)` | `a = -2`, `b = 1` | `1/160` | unevaluated |
 | `integral(sgn(x)/(x^2+a*x+b), x, t, +oo)` | `a = -1`, `b = 0`, `t = 2` | `ln(2)` | `NaN` |
+| `integral(sgn(x)/(x+a)^2, x, -oo, t)` | `a = 0`, `t = -5` | `-1/5` | `NaN` |
 
 [#3244](https://github.com/asc-community/AngouriMath/issues/3244)
 
