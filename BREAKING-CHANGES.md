@@ -116,6 +116,45 @@ unevaluated.
 
 [#3246](https://github.com/asc-community/AngouriMath/issues/3246)
 
+### A definite integral with letters has no value where a function of `ln(x)` or of a root steps
+
+**Silent.** Over negative `x` the integral of `1/(x (ln(x)^2 + a))` was wrong with -1 between the bounds: `ln(x)` is `ln(-x) + pi i` there,
+and `arctan(ln(x)/sqrt(a))` steps by `pi` at -1. The same was so over a root, where the letter is outside the root, or only in a bound.
+Now such a step is looked for at numbers. If one may be there, the value has the condition that no radicand is negative between the
+bounds, nor what a logarithm is of.
+
+| Input | At | Was (2.11.6) | Now | The integral |
+|---|---|---|---|---|
+| `integral(1/(x*(ln(x)^2+a)), x, -3, -1/2)` | `a = 1` | `-2.9606 + 0.0234 i` | `0.1809 + 0.0234 i` | `0.1809 + 0.0234 i` |
+| `integral(1/(x*(ln(x)^2+a)), x, s, t)` | `a = 1`, `s = -3`, `t = -1/2` | `-2.9606 + 0.0234 i` | no value | `0.1809 + 0.0234 i` |
+| `integral(1/(x*(ln(x)^2+a)), x, s, t)` | `a = 1`, `s = 1/2`, `t = 3` | `1.4385` | the same | `1.4385` |
+| `integral(1/(sqrt(x^2-4)*(x^2+1)), x, s, t)` | `s = -1`, `t = 5` | `0.1947 + 0.2947 i` | no value | `0.1947 - 1.1102 i` |
+| `integral(1/((a*x+1)*sqrt(x+1)), x, s, t)` | `a = -4`, `s = -3/2`, `t = 0` | `0.6456 + 1.1528 i` | no value | `0.6456 - 0.2522 i` |
+| `integral(1/(2+sqrt((x+a)/(x+b))), x, s, t)` | `a = 1`, `b = 4`, `s = -1`, `t = -5/2` | `-0.6867 - 0.3328 i` | no value | `-0.6867 + 0.1908 i` |
+
+The first one is left unevaluated until `a` is a number. Where a radicand, or what a logarithm is of, is negative between the bounds, some
+of these had a right value, and have none now. With the numbers put in first they may have it. That is so for:
+
+- functions of `ln(x)` that have an arctangent, as the first one at `a = 1`, `s = -3`, `t = -2`, and of `ln(a x)` for `a < 0`;
+- `1/(x + a sqrt(x) + b)`, `arctan(a sqrt(x) + b)` and `ln(a sqrt(x) + b)/sqrt(x)` over negative `x`;
+- `arctan(sqrt(a - x^2))`, `arctan(sqrt(x^2 - 1)/a)` and `arctan(a x/sqrt(x^2 - 1))`;
+- `1/((x + a)^2 sqrt(x))` from `-oo`, which is left unevaluated.
+
+[#3247](https://github.com/asc-community/AngouriMath/issues/3247)
+
+### A definite integral over a pole has no value where only its bounds are letters
+
+**Silent.** `arctan(sqrt(x - 1))` is unbounded at 0, where `sqrt(x - 1)` is `i`, and the integral of `sqrt(x - 1)/x` over 0 does not exist. Such a
+pole was looked for only where the integrand has a letter. Now the answer has the condition that 0 is not between the bounds.
+
+| Input | At | Was (2.11.6) | Now |
+|---|---|---|---|
+| `integral(sqrt(x-1)/x, x, s, t)` | `s = -3/2`, `t = 1` | `3.1416 - 1.6713 i` | no value |
+| `integral(1/(x*sqrt(x-1)), x, s, t)` | `s = -1`, `t = 5` | `-0.9273 - 1.7627 i` | no value |
+| `integral(sqrt(x-1)/x, x, s, t)` | `s = 2`, `t = 3` | `0.4886` | the same |
+
+[#3251](https://github.com/asc-community/AngouriMath/issues/3251)
+
 ## 2.11.6 — since 2.11.5
 
 ### A definite integral with letters has no value across a pole in the case of an equation between them
