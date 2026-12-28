@@ -17,9 +17,9 @@ namespace AngouriMath
     {
         /// <summary>
         /// Where no logarithm of <paramref name="antiderivative"/> that is over a square root with a letter under it steps by
-        /// <c>2 pi i</c> between the bounds, for letters that are real. Where that is not decided and a step is seen at numbers, it is
-        /// where no radicand is negative between the bounds, and <see langword="null"/> where a step is seen there as well or too few
-        /// numbers are read.
+        /// <c>2 pi i</c> between the bounds, for letters that are real. Where that is not decided and a step may be seen at numbers, or
+        /// too few of them are read, it is where no radicand is negative between the bounds, and <see langword="null"/> where a step is
+        /// seen there as well.
         /// </summary>
         /// <remarks>
         /// With <c>w = sqrt(R)</c> the argument is <c>u = (P + S w)/(Q + T w)</c>, real where <c>R &gt;= 0</c>. Where <c>R &lt; 0</c> its
@@ -82,7 +82,7 @@ namespace AngouriMath
             Entity? WhereNoStepIsSeen()
             {
                 // The case of an equation holds at few values, and its integral is defined at fewer.
-                var (read, enough) = (0, given is not null && TheConjuncts(given).Any(static one => one is Equalsf) ? 2 : 6);
+                var (read, narrowed, enough) = (0, false, given is not null && TheConjuncts(given).Any(static one => one is Equalsf) ? 2 : 6);
                 foreach (var (values, start, end) in BreaksBetweenTheBounds.SamplesOf(antiderivative, x, from, to, given))
                 {
                     var there = At(antiderivative).InnerSimplified;
@@ -90,30 +90,35 @@ namespace AngouriMath
                         continue;
                     var crossings = AntiderivativeBreaks.CutCrossings(there, x, start < end ? start : end, start < end ? end : start);
                     // One that is not settled matters only where the integral has a value.
-                    if (crossings is null && value.Value is { } whole && At(whole).Evaled is not Number.Complex { IsFinite: true })
+                    if (crossings is null && (narrowed || value.Value is { } whole && At(whole).Evaled is not Number.Complex { IsFinite: true }))
                         continue;
                     read++;
                     if (crossings is { Count: 0 })
                         continue;
-                    // The rest is read under the narrower condition, and this step must not be under it.
-                    if (NoRadicandIsNegative() is not { } real || real == condition || At(real).Evaled == Boolean.True)
+                    // The rest is read under the narrower condition, and a step that is seen must not be under it.
+                    if (narrowed || NoRadicandIsNegative(out var isReal) is not { } real || crossings is not null && At(real).Evaled == Boolean.True)
                         return null;
-                    condition = real;
+                    if (isReal)
+                        return real;
+                    (condition, narrowed) = (real, true);
 
                     Entity At(Entity expr) => values.Aggregate(expr, static (all, pair) => all.Substitute(pair.Key, pair.Value));
                 }
-                return read >= enough ? condition : null;
+                return narrowed || read >= enough ? condition : NoRadicandIsNegative(out _);
 
                 bool IsFinite(Entity expr, Entity at) => expr.Substitute(x, at).Evaled is Number.Complex { IsFinite: true };
             }
 
-            // Between the bounds, in a logarithm that is over a root with a letter; null where one is no quadratic polynomial.
-            Entity? NoRadicandIsNegative()
+            // Between the bounds, in a logarithm that is over a root with a letter; null where one is no quadratic polynomial. Where the
+            // arguments hold nothing else that may not be real, they are real there and on no cut's other side.
+            Entity? NoRadicandIsNegative(out bool isReal)
             {
                 Entity zero = Number.Integer.Zero;
                 Entity all = Boolean.True;
-                foreach (var root in antiderivative.Nodes.OfType<Logf>().Where(HoldsOne).SelectMany(static node => node.Nodes).OfType<Powf>()
-                    .Where(node => node.ContainsNode(x) && node.Exponent is not Number.Integer).Distinct())
+                var nodes = antiderivative.Nodes.OfType<Logf>().Where(HoldsOne).SelectMany(static node => node.Antilogarithm.Nodes).Distinct().ToList();
+                var roots = nodes.OfType<Powf>().Where(node => node.ContainsNode(x) && node.Exponent is not Number.Integer).ToList();
+                isReal = nodes.All(node => node is Variable or Number.Real or Sumf or Minusf or Mulf or Divf or Powf(_, Number.Integer) || roots.Contains(node));
+                foreach (var root in roots)
                 {
                     if (root.Exponent is not Number.Rational || !TreeAnalyzer.TryGetPolyQuadratic(root.Base, x, out var a, out var b, out var c))
                         return null;
