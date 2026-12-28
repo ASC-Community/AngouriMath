@@ -206,6 +206,16 @@ namespace AngouriMath
                                 : AcrossTheRange(@case.Expression.Substitute(names[0], only).InnerSimplified, x, start, end, given,
                                     integrand?.Substitute(names[0], only).InnerSimplified) : null;
             }
+            // https://github.com/asc-community/AngouriMath/issues/3246
+            if (WhereNoLogarithmOverARootSteps(antiderivative, x, from, to, given) is not { } uncrossed)
+                return null;
+            var found = AcrossTheRangeOfACase(antiderivative, x, from, to, given, integrand);
+            return found is null or { IsNaN: true } || uncrossed == Boolean.True ? found : new Providedf(found, uncrossed);
+        }
+
+        /// <summary><see cref="AcrossTheRange"/> for an antiderivative that is not in cases on the parameters.</summary>
+        private static Entity? AcrossTheRangeOfACase(Entity antiderivative, Variable x, Entity from, Entity to, Entity? given, Entity? integrand)
+        {
             var (lower, upper) = (from.Evaled as Number.Real, to.Evaled as Number.Real);
             if (lower is { IsNaN: true } || upper is { IsNaN: true })
                 (lower, upper) = (null, null);

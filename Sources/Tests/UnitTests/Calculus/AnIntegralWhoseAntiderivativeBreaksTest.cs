@@ -460,5 +460,63 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("x^2 / ((x^6 + b) (x^3 + c))", "-1", "2", "b = 0, c = 4", null)]
         public void Issue3243_APoleAtFewValuesOfTheLettersIsSeen(string integrand, string from, string to, string at, double? expected)
             => HasTheValueAt(at, expected, Integral(integrand, from, to));
+
+        // The logarithm of a quotient over sqrt(x^2 + a) steps by 2 pi i where the radicand is negative, at 0 or at a zero of the radicand.
+        // https://github.com/asc-community/AngouriMath/issues/3246
+        [Theory]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "1/2", "1", "a = -4", 0d, -0.1735812682243133)]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "0", "5", "a = -4", 0.1947456969186121, -0.7024814731040726)]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "5", "0", "a = -4", -0.1947456969186121, 0.7024814731040726)]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "-9", "-3", "a = -4", 0.05399949235493752, 0d)]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "-1", "2", "a = 1/2", 2.069274321233585, 0d)]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "-1", "5", "a = -4", null, null)]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "-1", "0", "a = -4", null, null)]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "-1", "1", "a = -4", null, null)]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "s", "t", "a = -4, s = 0, t = 5", 0.1947456969186121, -0.7024814731040726)]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "s", "t", "a = -4, s = -1, t = 5", null, null)]
+        [InlineData("1 / (sqrt(x^2 + a) (x^2 + 1))", "s", "t", "a = -4, s = 1, t = 1", 0d, 0d)]
+        [InlineData("(x^2 + a)^(3/2)", "-1/2", "2", "a = -11", null, null)]
+        [InlineData("(x^2 + a)^(3/2)", "1/2", "2", "a = -11", 0d, -42.42327199417616)]
+        [InlineData("sqrt(a - x^2) / (x^2 + 1)", "0", "3", "a = -4", null, null)]
+        [InlineData("sqrt(a - x^2) / (x^2 + 1)", "1", "3", "a = -4", 0d, 1.24204457163153)]
+        [InlineData("1 / ((x + 1) sqrt(x^2 + a))", "-1/2", "2", "a = -1/2", null, null)]
+        [InlineData("1 / ((x + 1) sqrt(x^2 + a))", "-1/2", "2", "a = -9/2", 0d, -0.960049524403057)]
+        [InlineData("x * sqrt(a - x^2) / (x^2 + c)", "-1/2", "2", "a = 3, c = 1", null, null)]
+        [InlineData("x * sqrt(a - x^2) / (x^2 + c)", "-3", "2", "a = 3, c = 1", 0d, -0.6046307131995629)]
+        [InlineData("x * sqrt(a - x^2) / (x^2 + c)", "-1", "1/2", "a = 3, c = 1", -0.3640143355679113, 0d)]
+        [InlineData("x * sqrt(a - x^2) / (x^2 + c)", "-1", "0", "a = 0, c = 1/4", null, null)]
+        [InlineData("x * sqrt(a - x^2) / (x^2 + c)", "-1", "2", "a = 0, c = 1/4", 0d, 0.890665527063029)]
+        [InlineData("1 / ((x + 1) sqrt(a - x))", "0", "2", "a = 1", null, null)]
+        [InlineData("1 / ((x + 1) sqrt(a - x))", "2", "3", "a = 1", 0d, -0.2403009831724884)]
+        [InlineData("sqrt(x + a) / sqrt(x + b)", "-1/2", "2", "a = -1, b = 1", 0.4150929106440606, 1.228369698608757)]
+        public void Issue3246_ALogarithmOverARootDoesNotStepBetweenTheBounds(string integrand, string from, string to, string at, double? re, double? im)
+        {
+            var integral = Integral(integrand, from, to);
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            foreach (var letter in at.Split(','))
+                integral = integral.Substitute(letter.Split('=')[0].Trim(), letter.Split('=')[1].Trim());
+            var value = Assert.IsAssignableFrom<Number.Complex>(integral.Evaled);
+            Assert.Equal(re is not null, value.IsFinite);
+            if (re is { } realPart && im is { } imaginaryPart)
+            {
+                Assert.Equal(realPart, (double)value.RealPart.EDecimal, 9);
+                Assert.Equal(imaginaryPart, (double)value.ImaginaryPart.EDecimal, 9);
+            }
+        }
+
+        // The condition of one case held a root that is not real in the other, and simplified it had no value there.
+        // https://github.com/asc-community/AngouriMath/issues/3246
+        [Theory]
+        [InlineData("5", 3.2758350531516314)]
+        [InlineData("6", 3.637896046711339)]
+        public void Issue3246_TheConditionOfACaseIsNotAskedInAnother(string value, double expected)
+            => IsNear(expected, Integral("sqrt(a - x^2) / (x^2 + 1)", "-1/2", "2").Simplify().Substitute("a", value));
+
+        // The logarithm has the root of -4 c in it, which is not real for every c. https://github.com/asc-community/AngouriMath/issues/3246
+        [Theory]
+        [InlineData("1 / (sqrt(x^2 + a x + b) (x^2 + c))")]
+        [InlineData("x * sqrt(x^2 + 2 x + a) / (x^2 + c)")]
+        public void Issue3246_AStepThatIsNotDecidedLeavesTheIntegral(string integrand)
+            => Assert.IsType<Integralf>(Integral(integrand, "s", "t"));
     }
 }
