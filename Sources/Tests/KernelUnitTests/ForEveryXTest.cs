@@ -246,7 +246,7 @@ public class ForEveryXTest
 
     [Theory]
     [InlineData("ln(x^2 - 1)", "ln(x + 1) + ln(x - 1)")]
-    [InlineData("sqrt(x^4)", "x^2")]
+    [InlineData("sqrt((x^2 + 1)^2)", "x^2 + 1")]
     [InlineData("arctan(-x)", "-arctan(x)")]
     [InlineData("arctan(x) + arctan(1/x)", "pi/2*x/abs(x)")]
     // Both sides have a value for x = 1/7 only, and that is not tried.
