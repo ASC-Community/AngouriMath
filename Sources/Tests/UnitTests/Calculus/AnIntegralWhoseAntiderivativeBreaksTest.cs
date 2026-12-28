@@ -489,6 +489,23 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1 / ((x + 1) sqrt(a - x))", "0", "2", "a = 1", null, null)]
         [InlineData("1 / ((x + 1) sqrt(a - x))", "2", "3", "a = 1", 0d, -0.2403009831724884)]
         [InlineData("sqrt(x + a) / sqrt(x + b)", "-1/2", "2", "a = -1, b = 1", 0.4150929106440606, 1.228369698608757)]
+        // What the logarithm is multiplied by is not the same at the two zeros of the radicand, or is 0 where the logarithm steps.
+        [InlineData("ln(-1 - sqrt(a x^2 + 1))", "s", "t", "a = -1, s = -2, t = 3", null, null)]
+        [InlineData("ln(-1 - sqrt(a x^2 + 1))", "s", "t", "a = -1, s = 2, t = 3", 0.9095425048844385, -1.988898781074934)]
+        [InlineData("(1 + x) / ((x^2 + 1) sqrt(x^2 + a))", "0", "1", "a = 1", 1d, 0d)]
+        [InlineData("ln((x + sqrt(x^2 + a)) / (x - sqrt(x^2 + a)))", "s", "t", "a = -3, s = 7/4, t = -1/2", -0.003443626790616623, -2.038671235289079)]
+        [InlineData("ln(1 - sqrt(x + a))", "-5", "-1", "a = 1", 2.023594781085251, -3.535743588970453)]
+        [InlineData("x / (sqrt(x^2 + a) sqrt(x^2 + b))", "s", "t", "a = -1, b = 2, s = 0, t = 3", 1.266341046996766, -0.6154797086703873)]
+        [InlineData("x / (sqrt(x^2 + a) sqrt(x^2 + b))", "s", "t", "a = 1, b = 2, s = -1, t = 3", 0.7223352863188731, 0d)]
+        [InlineData("sqrt((x + a) / (x + b))", "0", "t", "a = 5/3, b = 1/2, t = -5/3", null, null)]
+        [InlineData("sqrt((x + a) / (x + b))", "0", "t", "a = 5/3, b = 1/2, t = -1", -1.630513267940699, -1.410028711291852)]
+        [InlineData("sqrt(x + a) / (x + b)^(3/2)", "1", "4", "a = -4, b = 4", null, null)]
+        [InlineData("sqrt(x + a) / (x + b)^(3/2)", "1", "4", "a = -5, b = 4", 0d, 0.3019661072675954)]
+        [InlineData("ln((sqrt(x + a) + 1) / (sqrt(x + a) - 1))", "s", "t", "a = 1, s = 1, t = 2", 1.506843110202112, 0d)]
+        [InlineData("ln((sqrt(x + a) + 1) / (sqrt(x + a) - 1))", "s", "t", "a = 1, s = -2, t = 2", null, null)]
+        [InlineData("1 / (x + sqrt(x + a))", "s", "t", "a = 1, s = 1, t = 2", 0.3299429708346094, 0d)]
+        [InlineData("1 / ((x + a)^(1/4) + 1)", "s", "t", "a = 1, s = 0, t = 2", 0.9192985024510311, 0d)]
+        [InlineData("ln(x / sqrt(x^2 + a))", "s", "t", "a = -1, s = 2, t = 3", 0.09172503508687645, 0d)]
         public void Issue3246_ALogarithmOverARootDoesNotStepBetweenTheBounds(string integrand, string from, string to, string at, double? re, double? im)
         {
             var integral = Integral(integrand, from, to);
@@ -512,10 +529,11 @@ namespace AngouriMath.Tests.Calculus
         public void Issue3246_TheConditionOfACaseIsNotAskedInAnother(string value, double expected)
             => IsNear(expected, Integral("sqrt(a - x^2) / (x^2 + 1)", "-1/2", "2").Simplify().Substitute("a", value));
 
-        // The logarithm has the root of -4 c in it, which is not real for every c. https://github.com/asc-community/AngouriMath/issues/3246
+        // The logarithm has the root of -4 c in it, which is not real for every c, or the square of the root of x^2 + a. https://github.com/asc-community/AngouriMath/issues/3246
         [Theory]
         [InlineData("1 / (sqrt(x^2 + a x + b) (x^2 + c))")]
         [InlineData("x * sqrt(x^2 + 2 x + a) / (x^2 + c)")]
+        [InlineData("1 / (x + sqrt(x^2 + a))")]
         public void Issue3246_AStepThatIsNotDecidedLeavesTheIntegral(string integrand)
             => Assert.IsType<Integralf>(Integral(integrand, "s", "t"));
     }

@@ -153,9 +153,7 @@ namespace AngouriMath
                     : antiderivative.Replace(node => node is SumOverSetf sum && sum.ContainsNode(x) ? Number.Integer.Zero : node);
 
                 // With those of the case alone: -2/(2 x + n) is the antiderivative of 1/(x^2 + n x + m) where 4 m = n^2.
-                parameters = antiderivative.FreeVariables.Where(antiderivative.Vars.Contains).Concat(from.Vars).Concat(to.Vars)
-                    .Concat(given is null ? Enumerable.Empty<Variable>() : given.FreeVariables.Where(given.Vars.Contains))
-                    .Where(variable => variable != x).Distinct().ToList();
+                parameters = ParametersOf(antiderivative, from, to);
                 if (sums.Count == 0 && InOneArgument(antiderivative) is var (inTheArgument, argument))
                 {
                     // It is no integrand in the argument.
@@ -776,6 +774,28 @@ namespace AngouriMath
                             if (Sample(new() { [read[0]] = one, [read[1]] = other }, way, from, to) is { } sample)
                                 yield return sample;
                 }
+            }
+
+            private List<Variable> ParametersOf(Entity antiderivative, Entity from, Entity to)
+                => antiderivative.FreeVariables.Where(antiderivative.Vars.Contains).Concat(from.Vars).Concat(to.Vars)
+                    .Concat(given is null ? Enumerable.Empty<Variable>() : given.FreeVariables.Where(given.Vars.Contains))
+                    .Where(variable => variable != x).Distinct().ToList();
+
+            /// <summary>
+            /// Values of the parameters of <paramref name="antiderivative"/> that <paramref name="given"/> is true at, with the bounds
+            /// there, and with a radicand that is 0 between the bounds or beside them.
+            /// </summary>
+            internal static IEnumerable<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)> SamplesOf(Entity antiderivative, Variable x, Entity from, Entity to, Entity? given)
+            {
+                var breaks = new BreaksBetweenTheBounds(x, given, null, false, false);
+                breaks.parameters = breaks.ParametersOf(antiderivative, from, to);
+                foreach (var sample in breaks.Samples(from, to))
+                    yield return sample;
+                var further = new List<(Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To)>();
+                breaks.BesideTheBorders(antiderivative.Nodes.OfType<Powf>().Where(node => node.Exponent is not Number.Integer && HoldsARootOver(node, x)).Distinct()
+                    .SelectMany(root => new[] { root.Base.Substitute(x, from), root.Base.Substitute(x, to) }), from, to, further);
+                foreach (var sample in further)
+                    yield return sample;
             }
 
             /// <summary>Values of the parameters the conditions are true at, with the bounds there.</summary>

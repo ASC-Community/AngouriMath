@@ -207,9 +207,10 @@ namespace AngouriMath
                                     integrand?.Substitute(names[0], only).InnerSimplified) : null;
             }
             // https://github.com/asc-community/AngouriMath/issues/3246
-            if (WhereNoLogarithmOverARootSteps(antiderivative, x, from, to, given) is not { } uncrossed)
+            var taken = new System.Lazy<Entity?>(() => AcrossTheRangeOfACase(antiderivative, x, from, to, given, integrand));
+            if (WhereNoLogarithmOverARootSteps(antiderivative, x, from, to, given, taken) is not { } uncrossed)
                 return null;
-            var found = AcrossTheRangeOfACase(antiderivative, x, from, to, given, integrand);
+            var found = taken.Value;
             return found is null or { IsNaN: true } || uncrossed == Boolean.True ? found : new Providedf(found, uncrossed);
         }
 

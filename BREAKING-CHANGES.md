@@ -99,10 +99,19 @@ step is between the bounds.
 | `integral(sqrt(a-x^2)/(x^2+1), x, s, 3)` | `a = -4`, `s = 0` | `-2.5766 i` | no value | `2.8648 i` |
 | `integral(1/((x+1)*sqrt(x^2+a)), x, -1/2, 2)` | `a = -1/2` | `0.8329 + 2.2214 i` | no value | `0.8329 - 2.2214 i` |
 | `integral(1/((x+1)*sqrt(a-x)), x, s, t)` | `a = 1`, `s = 0`, `t = 2` | `1.2465 + 3.5725 i` | no value | `1.2465 - 0.8704 i` |
+| `integral(sqrt((x+a)/(x+b)), x, 0, t)` | `a = 5/3`, `b = 1/2`, `t = -5/3` | `-1.6305 + 1.8326 i` | no value | `-1.6305 - 1.8326 i` |
+| `integral(sqrt(x+a)/(x+b)^(3/2), x, 1, 4)` | `a = -4`, `b = 4` | `6.5143 i` | no value | `0.2311 i` |
+| `integral(ln(-1-sqrt(a*x^2+1)), x, s, t)` | `a = -1`, `s = -2`, `t = 3` | `2.8237 - 13.0004 i` | no value | `2.8237 - 0.4340 i` |
 
-An integral whose steps cannot be placed is left unevaluated, also at values of the letters where its value was right. That is so for
-`1/(sqrt(x^2 + a x + b) (x^2 + c))` and `x sqrt(x^2 + a x + b)/(x^2 + c)`, whose logarithms have `sqrt(-4 c)` in them. With the
-numbers put in first some of them have a value.
+Where a step cannot be placed, the logarithm is read at a number of values for the letters. If one of them shows a step, the integral
+is left unevaluated, also at values of the letters where its value was right. That is so for:
+
+- `1/(sqrt(x^2 + a x + b) (x^2 + c))` and `x sqrt(x^2 + a x + b)/(x^2 + c)`, with the letter `c` outside the root;
+- `1/(x + sqrt(x^2 + a))` and `1/(sqrt(x^2 + a) - x)`;
+- `ln(x - sqrt(x^2 + a))`, `ln((1 + sqrt(x^2 + a))/(1 - sqrt(x^2 + a)))` and `ln((sqrt(x^2 + a) + 1)/(sqrt(x^2 + a) - 1))`.
+
+With the numbers put in first some of them have a value. Where two logarithms step at one place and the steps cancel, there is
+no value either: `ln(-1 - sqrt(x + a))` across 1 at `a = -1`.
 
 [#3246](https://github.com/asc-community/AngouriMath/issues/3246)
 
