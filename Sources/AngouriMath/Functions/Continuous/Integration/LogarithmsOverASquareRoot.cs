@@ -17,8 +17,9 @@ namespace AngouriMath
     {
         /// <summary>
         /// Where no logarithm of <paramref name="antiderivative"/> that is over a square root with a letter under it steps by
-        /// <c>2 pi i</c> between the bounds, for letters that are real; <see langword="null"/> where that is not decided and a step
-        /// is seen at numbers, or too few of them are read.
+        /// <c>2 pi i</c> between the bounds, for letters that are real. Where that is not decided and a step is seen at numbers, it is
+        /// where no radicand is negative between the bounds, and <see langword="null"/> where a step is seen there as well or too few
+        /// numbers are read.
         /// </summary>
         /// <remarks>
         /// With <c>w = sqrt(R)</c> the argument is <c>u = (P + S w)/(Q + T w)</c>, real where <c>R &gt;= 0</c>. Where <c>R &lt; 0</c> its
@@ -40,7 +41,7 @@ namespace AngouriMath
                 return found;
             var isDecided = true;
             var condition = In(antiderivative, antiderivative, given);
-            found = isDecided || NoStepIsSeen() ? condition : null;
+            found = isDecided ? condition : WhereNoStepIsSeen();
             if (SettingsState.StillHolds(stamp))
             {
                 if (into.Count >= 256)
@@ -78,7 +79,7 @@ namespace AngouriMath
 
             // A search and no proof: a step that is between the bounds at none of the values read is not found, and the integral has
             // the value there that it had.
-            bool NoStepIsSeen()
+            Entity? WhereNoStepIsSeen()
             {
                 // The case of an equation holds at few values, and its integral is defined at fewer.
                 var (read, enough) = (0, given is not null && TheConjuncts(given).Any(static one => one is Equalsf) ? 2 : 6);
@@ -91,15 +92,39 @@ namespace AngouriMath
                     // One that is not settled matters only where the integral has a value.
                     if (crossings is null && value.Value is { } whole && At(whole).Evaled is not Number.Complex { IsFinite: true })
                         continue;
-                    if (crossings is not { Count: 0 })
-                        return false;
                     read++;
+                    if (crossings is { Count: 0 })
+                        continue;
+                    // The rest is read under the narrower condition, and this step must not be under it.
+                    if (NoRadicandIsNegative() is not { } real || real == condition || At(real).Evaled == Boolean.True)
+                        return null;
+                    condition = real;
 
                     Entity At(Entity expr) => values.Aggregate(expr, static (all, pair) => all.Substitute(pair.Key, pair.Value));
                 }
-                return read >= enough;
+                return read >= enough ? condition : null;
 
                 bool IsFinite(Entity expr, Entity at) => expr.Substitute(x, at).Evaled is Number.Complex { IsFinite: true };
+            }
+
+            // Between the bounds, in a logarithm that is over a root with a letter; null where one is no quadratic polynomial.
+            Entity? NoRadicandIsNegative()
+            {
+                Entity zero = Number.Integer.Zero;
+                Entity all = Boolean.True;
+                foreach (var root in antiderivative.Nodes.OfType<Logf>().Where(HoldsOne).SelectMany(static node => node.Nodes).OfType<Powf>()
+                    .Where(node => node.ContainsNode(x) && node.Exponent is not Number.Integer).Distinct())
+                {
+                    if (root.Exponent is not Number.Rational || !TreeAnalyzer.TryGetPolyQuadratic(root.Base, x, out var a, out var b, out var c))
+                        return null;
+                    all = BothHold(all, IsNotNegativeAt(root.Base, x, from) & IsNotNegativeAt(root.Base, x, to));
+                    if (a != zero)
+                        all = BothHold(all, new LessOrEqualf(a, zero) | new LessOrEqualf(MathS.Sqr(b) - 4 * a * c, zero) | new GreaterOrEqualf(Slope(from) * Slope(to), zero));
+
+                    // Its sign for a > 0.
+                    Entity Slope(Entity at) => at.Evaled is Number.Real { IsFinite: false, IsNaN: false } infinite ? Number.Integer.Create(infinite.IsNegative ? -1 : 1) : 2 * a * at + b;
+                }
+                return all.InnerSimplified;
             }
         }
 
@@ -208,8 +233,7 @@ namespace AngouriMath
 
             // Negative at both bounds or at none.
             Entity OnOneSide(Entity expr)
-                => new GreaterOrEqualf(expr.Substitute(x, from), zero) & new GreaterOrEqualf(expr.Substitute(x, to), zero)
-                    | new Lessf(expr.Substitute(x, from), zero) & new Lessf(expr.Substitute(x, to), zero);
+                => IsNotNegativeAt(expr, x, from) & IsNotNegativeAt(expr, x, to) | IsNegativeAt(expr, x, from) & IsNegativeAt(expr, x, to);
 
             static bool IsZero(Entity expr) => Bare(expr.Simplify()).Evaled is Number.Complex { IsZero: true };
 
@@ -246,6 +270,19 @@ namespace AngouriMath
         }
 
         private static IEnumerable<Entity> TheConjuncts(Entity all) => all is Andf(var left, var right) ? TheConjuncts(left).Concat(TheConjuncts(right)) : new[] { all };
+
+        // At an infinite bound by the leading term, as a x^2 + b x has no value there.
+        private static Entity IsNotNegativeAt(Entity expr, Variable x, Entity at)
+        {
+            Entity zero = Number.Integer.Zero;
+            if (at.Evaled is not Number.Real { IsFinite: false, IsNaN: false } infinite || !TreeAnalyzer.TryGetPolyQuadratic(expr, x, out var a, out var b, out var c))
+                return new GreaterOrEqualf(expr.Substitute(x, at), zero);
+            var along = infinite.IsNegative ? -b : b;
+            return (new Greaterf(a, zero) | new Equalsf(a, zero) & (new Greaterf(along, zero) | new Equalsf(along, zero) & new GreaterOrEqualf(c, zero))).InnerSimplified;
+        }
+
+        private static Entity IsNegativeAt(Entity expr, Variable x, Entity at)
+            => at.Evaled is Number.Real { IsFinite: false } ? new Notf(IsNotNegativeAt(expr, x, at)).InnerSimplified : new Lessf(expr.Substitute(x, at), Number.Integer.Zero);
 
         private static Entity BothHold(Entity one, Entity other) => one == Boolean.True ? other : other == Boolean.True ? one : one & other;
 
