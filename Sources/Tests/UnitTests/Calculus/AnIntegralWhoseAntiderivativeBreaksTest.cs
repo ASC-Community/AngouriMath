@@ -356,6 +356,12 @@ namespace AngouriMath.Tests.Calculus
         public void Issue3244_ACaseWithoutALimitMakesNoNewAnswer()
             => Assert.False(Integral("1 / (x sqrt(a x^2 + b x + c))", "1", "+oo").Substitute("a", -1).Substitute("b", -7).Substitute("c", -7).Evaled.IsNaN);
 
+        // ln(+oo) - ln(+oo) at every value of the letters, where the integral is finite, is no answer: it was NaN.
+        // https://github.com/asc-community/AngouriMath/issues/3244
+        [Fact]
+        public void Issue3244_AnAnswerThatIsUndefinedThroughoutIsNone()
+            => Assert.Contains(Integral("sgn(x - 1) / ((x + a)^2 * (x + b))", "t", "+oo").Nodes, node => node is Integralf);
+
         private static void HasTheValueAt(string at, double? expected, Entity integral)
         {
             Assert.DoesNotContain(integral.Nodes, node => node is Integralf);

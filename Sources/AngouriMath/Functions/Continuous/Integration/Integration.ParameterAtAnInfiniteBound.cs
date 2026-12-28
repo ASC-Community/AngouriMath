@@ -84,7 +84,7 @@ namespace AngouriMath
                             // As a whole, where it differs at one value of a parameter alone, as at a = 0.
                             ?? (known.Agree(value, Boolean.True, twice, out undefinedAsAWhole) ? value : null)
                             ?? WhereNothingBreaks(antiderivative, x, from, to, Boolean.True, known)
-                            ?? (undefinedAtMost || undefinedAsAWhole ? value : null);
+                            ?? (undefinedAtMost || undefinedAsAWhole && known.IsUndefined(value, Boolean.True) is not true ? value : null);
                 }
                 var cases = new List<(Providedf Case, Providedf Valued, bool Agrees, bool UndefinedAtMost)>();
                 var again = new List<Providedf>();
