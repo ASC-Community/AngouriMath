@@ -387,6 +387,18 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("sqrt(x^2 + a x + 1) / (x^2 + 1)", "1", "3", "a = -1", 0.714385873208506716)]
         [InlineData("arctan(x + a) / (x + b)^3", "-1", "3", "a = 1, b = 3", 0.0690287082670038513)]
         [InlineData("cos(x) / ((a sin(x) + b - 30) (sin(x) + c))", "-1", "1", "a = 1/2, b = 31, c = 2", 1.02246628400393145)]
+        // What is zero at the pole is real between the bounds for some values of the letters alone.
+        [InlineData("a^x / (a^x + b)", "0", "1", "a = 2, b = 3", 0.321928094887362348)]
+        [InlineData("a^x / (a^x + b)", "0", "1", "a = 2, b = -3/2", null)]
+        [InlineData("(ln(x) + 1) / (x ln(x) + a)", "1", "2", "a = 1", 0.869741686191943864)]
+        [InlineData("(ln(x) + 1) / (x ln(x) + a)", "1", "2", "a = -1", null)]
+        // The sixth roots that are not real for any letters are at 0 for c = 0, where the real one is too.
+        [InlineData("x^5 / (a x^6 + c)", "s", "t", "a = 1, c = 2, s = -1, t = 2", 0.515173742226385976)]
+        [InlineData("x^5 / (a x^6 + c)", "s", "t", "a = 1, c = -2, s = -1, t = 2", null)]
+        [InlineData("x^5 / (a x^6 + c)", "s", "t", "a = 1, c = 0, s = -1, t = 2", null)]
+        [InlineData("x^2 / ((x^6 + b) (x^3 + c))", "-1", "2", "b = 16, c = 4", 0.0204584905909584636)]
+        [InlineData("x^2 / ((x^6 + b) (x^3 + c))", "-1", "2", "b = -1/2, c = 4", null)]
+        [InlineData("x^2 / ((x^6 + b) (x^3 + c))", "-1", "2", "b = 0, c = 4", null)]
         public void Issue3243_APoleAtFewValuesOfTheLettersIsSeen(string integrand, string from, string to, string at, double? expected)
             => HasTheValueAt(at, expected, Integral(integrand, from, to));
     }

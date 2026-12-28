@@ -284,7 +284,9 @@ namespace AngouriMath
                     // The fourth root of any number is within pi/4 of the positive half of the line, and the cube root of a real one is real.
                     Mulf(var factor, Powf(var radicand, Number.Rational power)) when !factor.Vars.Any() && factor.Evaled is Number.Complex { ImaginaryPart.IsZero: false } number
                         => number.RealPart.IsZero && power.Numerator.Equals(EInteger.One) && power.Denominator.CompareTo(EInteger.FromInt32(2)) > 0
-                            || Numerics.IntervalEvaluation.TheRealRootIsTaken(power) is not null && IsRealForRealNames(radicand),
+                            || IsRealForRealNames(radicand) && (Numerics.IntervalEvaluation.TheRealRootIsTaken(power) is not null
+                                // Of a real R and not 0, R^(p/q) is a positive number times that at 1 or -1: (1/2 + i sqrt(3)/2) R^(1/6).
+                                || !IsSmall((number * MathS.Pow(-1, power)).Evaled is Number.Complex atMinusOne ? atMinusOne.ImaginaryPart : 0)),
                     Sumf(var left, var right) => IsNeverReal(left) && IsRealForRealNames(right) || IsRealForRealNames(left) && IsNeverReal(right),
                     Minusf(var left, var right) => IsNeverReal(left) && IsRealForRealNames(right) || IsRealForRealNames(left) && IsNeverReal(right),
                     _ => false
@@ -476,7 +478,7 @@ namespace AngouriMath
             /// The solutions of an <paramref name="equation"/> in <paramref name="parameter"/>, or <see langword="null"/> where they
             /// are not known: of a polynomial of a higher degree, or a long one, the solver takes seconds, and of one with a root in it minutes.
             /// </summary>
-            private static IEnumerable<Entity>? SolutionsOf(Entity equation, Variable parameter)
+            private IEnumerable<Entity>? SolutionsOf(Entity equation, Variable parameter)
             {
                 const int HighestDegree = 4, MostNodes = 100;
                 if (equation.Complexity > MostNodes)
@@ -485,6 +487,9 @@ namespace AngouriMath
                     return equation.Evaled == Number.Integer.Zero ? null : Enumerable.Empty<Entity>();
                 // The roots of a e^a - 3 are looked for by numbers, which takes up to a second and need not find all.
                 if (equation.Nodes.Any(IsAPowerOfIt) && equation.Replace(node => IsAPowerOfIt(node) ? Number.Integer.Zero : node).ContainsNode(parameter))
+                    return null;
+                // So are those of a^a - 3, and beside another letter there are hundreds of them.
+                if (parameters.Count > 1 && equation.Nodes.Any(node => IsAPowerOfIt(node) && node.DirectChildren[0].ContainsNode(parameter)))
                     return null;
                 bool IsAPowerOfIt(Entity node) => node is Powf(_, var power) && power.ContainsNode(parameter);
                 if (!TreeAnalyzer.TryGetPolynomial(equation, parameter, out var monomials))
@@ -1575,8 +1580,10 @@ namespace AngouriMath
                     return true;
                 if (HasOneSign(zero, from, to) is not { } apart)
                     return false;
-                // sin(-1) - i and sin(1) - i are not real, and their product is.
-                if (samples.Count > 0 ? samples.All(sample => TreeAnalyzer.IsRealValued(At(zero, sample.Values), x) && apart.All(one => At(one, sample.Values).Evaled is Boolean))
+                bool IsRealAt(Number.Real bound, (Dictionary<Variable, Entity> Values, Number.Real From, Number.Real To) sample)
+                    => At(zero, sample.Values).Substitute(x, bound).Evaled is Number.Real;
+                // sin(-1) - i and sin(1) - i are not real, and their product is. At the bounds alone, as a^x + b is real for a > 0 only.
+                if (samples.Count > 0 ? samples.All(sample => IsRealAt(sample.From, sample) && IsRealAt(sample.To, sample) && apart.All(one => At(one, sample.Values).Evaled is Boolean))
                     : IsRealForRealNames(zero))
                 {
                     conditions.AddRange(apart);

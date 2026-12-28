@@ -87,8 +87,14 @@ A right value of before is the same now, but where the numerator is zero at the 
 are answered now, and the answer has no value where two poles fall together: that of `1/(x*(ln(x)^4 + b*ln(x)^2 + c))` over `[1/2, 3]`
 is `0.02074…` for `b = 18`, `c = 81`.
 
-A pole that is between the bounds only where two letters are both far from the values tried can still be missed. The integral of
-`1/(x^2 + (b-100)*x + c + 25)` over `[0, 1]` is `0.82439…` for `b = 1007/10`, `c = -243/10`, across a pole, as in 2.11.5.
+A pole is looked for at some values of the letters and at five points between the bounds. That finds poles, and does not prove that
+there are none. One can still be missed, as in 2.11.5:
+
+- where two letters are both far from the values tried: the integral of `1/(x^2 + (b-100)*x + c + 25)` over `[0, 1]` is `0.82439…`
+  for `b = 1007/10`, `c = -243/10`;
+- where it is there for a very short range of one letter: that of `1/(x + (a-3)^2 - 1/20)` over `[0, 1]` is `2.94443… - 3.14159…i`
+  for `a = 3`;
+- where the base of `a^x` is negative: that of `1/(a^x + b)` over `[0, 2]` is `0.32689… + 0.93478…i` for `a = -1/3`, `b = 1/3`.
 
 Some integrals that 2.11.5 answered are unevaluated now, as the pole cannot be kept out by a condition, or a case has no value
 where the integral has one. With the numbers put in, they have their values.
@@ -96,6 +102,7 @@ where the integral has one. With the numbers put in, they have their values.
 | Input | At | Was (2.11.5) | Now |
 |---|---|---|---|
 | `integral(sin(x)/(cos(x)^2+c-30), x, 0, t)` | `c = 31`, `t = 1` | `0.29003…` | unevaluated |
+| `integral(1/(x^a+x), x, a, b)` | `a = 1/2`, `b = 2` | `0.69314…` | unevaluated |
 | `integral(1/((x+a)*sqrt(x+b)), x, 0, +oo)` | `a = 1`, `b = 2` | no value | unevaluated; it is `1.76274…` |
 
 [#3243](https://github.com/asc-community/AngouriMath/issues/3243)
