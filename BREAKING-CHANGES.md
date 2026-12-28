@@ -84,6 +84,38 @@ other values of `a` and `b` either.
 
 [#3244](https://github.com/asc-community/AngouriMath/issues/3244)
 
+### A definite integral over a square root with letters has no value where its logarithm steps
+
+**Silent.** The integral of `1/(sqrt(x^2 + a) (x^2 + 1))` is a logarithm for `a < 1`. For `a < 0` the root is not real
+between `-sqrt(-a)` and `sqrt(-a)`, and the logarithm steps by `2 pi i` at 0, inside them. Others step at a zero of the radicand.
+With numbers for the letters the step is looked for. With letters it was not, and the value was wrong. The value has the condition now that no
+step is between the bounds.
+
+| Input | At | Was (2.11.6) | Now | The integral |
+|---|---|---|---|---|
+| `integral(1/(sqrt(x^2+a)*(x^2+1)), x, s, t)` | `a = -4`, `s = -1`, `t = 5` | `0.1947 + 0.2947 i` | no value | `0.1947 - 1.1102 i` |
+| `integral(1/(sqrt(x^2+a)*(x^2+1)), x, s, t)` | `a = -4`, `s = 0`, `t = 5` | `0.1947 - 0.7025 i` | the same | `0.1947 - 0.7025 i` |
+| `integral((x^2+a)^(3/2), x, s, 2)` | `a = -11`, `s = -1/2` | `64.0568 i` | no value | `-78.4930 i` |
+| `integral(sqrt(a-x^2)/(x^2+1), x, s, 3)` | `a = -4`, `s = 0` | `-2.5766 i` | no value | `2.8648 i` |
+| `integral(1/((x+1)*sqrt(x^2+a)), x, -1/2, 2)` | `a = -1/2` | `0.8329 + 2.2214 i` | no value | `0.8329 - 2.2214 i` |
+| `integral(1/((x+1)*sqrt(a-x)), x, s, t)` | `a = 1`, `s = 0`, `t = 2` | `1.2465 + 3.5725 i` | no value | `1.2465 - 0.8704 i` |
+| `integral(sqrt((x+a)/(x+b)), x, 0, t)` | `a = 5/3`, `b = 1/2`, `t = -5/3` | `-1.6305 + 1.8326 i` | no value | `-1.6305 - 1.8326 i` |
+| `integral(sqrt(x+a)/(x+b)^(3/2), x, 1, 4)` | `a = -4`, `b = 4` | `6.5143 i` | no value | `0.2311 i` |
+| `integral(ln(-1-sqrt(a*x^2+1)), x, s, t)` | `a = -1`, `s = -2`, `t = 3` | `2.8237 - 13.0004 i` | no value | `2.8237 - 0.4340 i` |
+
+Where a step cannot be placed, the logarithm is read at a number of values for the letters. If one of them may show a step, the
+integral has its value only where no radicand is negative between the bounds. That is so for:
+
+- `1/(sqrt(x^2 + a x + b) (x^2 + c))` and `x sqrt(x^2 + a x + b)/(x^2 + c)`, with the letter `c` outside the root;
+- `(x^2 + a)^(3/2)/(x^2 + 1)`, `1/(x + sqrt(x^2 + a))` and `ln(x - sqrt(x^2 + a))`;
+- `arctan(sqrt(x^2 + a))`, `arctan(x/sqrt(x^2 + a))` and `ln((1 + sqrt(x^2 + a))/(1 - sqrt(x^2 + a)))`.
+
+Where a radicand is negative, some of these had a right value, and have none now. With the numbers put in first they may have
+it. If the radicand is no polynomial of degree 2 or less, as in `sin(x)/((cos(x) + 3) sqrt(cos(x) + 2 a))`, the integral is left
+unevaluated.
+
+[#3246](https://github.com/asc-community/AngouriMath/issues/3246)
+
 ## 2.11.6 — since 2.11.5
 
 ### A definite integral with letters has no value across a pole in the case of an equation between them
