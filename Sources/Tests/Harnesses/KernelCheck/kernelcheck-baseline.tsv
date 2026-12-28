@@ -60,7 +60,7 @@ integral	x ^ (1/2)	ProvedInPart
 integral	x ^ 2 * e ^ x	Proved	
 integral	x ^ 2 / (x ^ 4 + 1)	Proved	
 integral	x ^ 3	Proved	
-integral from a to b	Proved	123
+integral from a to b	Proved	126
 integral from a to b	integral((2x + 1)/(x^4 + 2x^3 + x^2 - x - 1), x, 1, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
 integral from a to b	integral((2x^2 + 2x - 2)/(x^4 + 2x^3 - 3x^2 - x - 3), x, 2, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
 integral from a to b	integral((3 - x) mod 1, x, 0, 3)	NotChecked	Modf has no counterpart in the kernel
@@ -91,7 +91,6 @@ integral from a to b	integral(1/(k*x + 2), x, 0, 1)	ProvedInPart
 integral from a to b	integral(1/(x * (x - 1)), x, 0, 1/2)	ProvedInPart	
 integral from a to b	integral(1/(x + i), x, 0, 1)	NotChecked	the answer is still an integral
 integral from a to b	integral(1/(x - 3), x, 0, 3)	ProvedInPart	
-integral from a to b	integral(1/(x^2 + a^2), x, 0, 1)	ProvedInPart	
 integral from a to b	integral(1/(x^2 - 1), x, 0, 1)	ProvedInPart	
 integral from a to b	integral(1/(x^2 - k^2), x, 0, 3)	ProvedInPart	
 integral from a to b	integral(1/(x^3 + 3x - 1), x, -oo, -1)	NotChecked	SumOverSetf has no counterpart in the kernel
@@ -107,7 +106,6 @@ integral from a to b	integral(1/(x^5 + 3x + 5), x, 0, +oo)	NotChecked	SumOverSet
 integral from a to b	integral(1/(x^5 + x + 1), x, -oo, -1)	NotChecked	SumOverSetf has no counterpart in the kernel
 integral from a to b	integral(1/(x^5 + x + 1), x, 0, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
 integral from a to b	integral(1/(x^5 + x + 1), x, 1, +oo)	NotChecked	SumOverSetf has no counterpart in the kernel
-integral from a to b	integral(1/cos(x)^2, x, 0, pi)	ProvedInPart	
 integral from a to b	integral(1/sqrt(a^2 - x^2), x, 0, b)	ProvedInPart	
 integral from a to b	integral(1/sqrt(abs(x - 1)), x, 0, 2)	NotChecked	near x = 507/512 it is not shown that F has a value, and F' and f for all x but finitely many
 integral from a to b	integral(1/sqrt(abs(x^2 - 1)), x, 0, 2)	NotChecked	the engine finds no antiderivative that the kernel can read, and without an antiderivative this can only be refuted
@@ -118,7 +116,6 @@ integral from a to b	integral(1/x, x, 0, 0)	NotChecked	it is not shown that the 
 integral from a to b	integral(1/x, x, 0, 1)	ProvedInPart	
 integral from a to b	integral(1/x, x, 1, +oo)	ProvedInPart	
 integral from a to b	integral(1/x, x, a, b)	ProvedInPart	
-integral from a to b	integral(1/x^2, x, -1, 1)	ProvedInPart	
 integral from a to b	integral(Chi(x), x, -1, 1)	NotChecked	the answer is still an integral
 integral from a to b	integral(Ci(sqrt(x)), x, -1, 1)	NotChecked	the answer is still an integral
 integral from a to b	integral(Ci(x), x, -1, 1)	NotChecked	the answer is still an integral
