@@ -1239,7 +1239,12 @@ namespace AngouriMath
                 }
                 if (kinds.All(kind => kind is Kind.Continuous))
                     return true;
-                if (real && exponent is null && exists is null && !LeavesTheRealsBesideARadical() && kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && StepAt(antiderivative, at, samples) is { } step)
+                // A pole goes through a jump at single values of the symbols, as that of sgn(x)/((x + a)^2 - b^2) does where a^2 = b^2, and the
+                // step is not finite there either.
+                var jumps = kinds.All(kind => kind is Kind.Jump or Kind.Continuous);
+                if (real && exponent is null && exists is null && !LeavesTheRealsBesideARadical() && (jumps || !atABound && kinds.Contains(Kind.Jump))
+                    && StepAt(antiderivative, at, samples) is { } step
+                    && (jumps || inside.Take(12).All(sample => KindOf(sample) is not Kind.Pole || At(step, sample.Values).Evaled is not Number.Complex { IsFinite: true })))
                 {
                     var sides = SidesItHasAt(antiderivative, at, samples);
                     // Nothing on the symbols tells the two apart where the break is a bound itself.
@@ -1256,7 +1261,7 @@ namespace AngouriMath
                     return true;
                 // The antiderivative has a value at a jump that is not kept out by its bounds being on one side of it, and that
                 // value need not be its limit from between them.
-                if (kinds.All(kind => kind is Kind.Jump or Kind.Continuous) && SidesItHasAt(antiderivative, at, samples).Count > 0)
+                if ((jumps || kinds.Contains(Kind.Jump)) && SidesItHasAt(antiderivative, at, samples).Count > 0)
                     NoBoundIsAt(at, from, to, antiderivative, stepsAreAdded: false);
                 if (!outside && continuous is null && exists is null && DivergesAcross(antiderivative, at, from, to) is { } sign)
                 {

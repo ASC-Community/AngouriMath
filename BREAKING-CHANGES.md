@@ -71,6 +71,18 @@ that was right at `b = a^2/4` or `b = 0` alone. With the numbers put in, each ha
 
 [#3244](https://github.com/asc-community/AngouriMath/issues/3244)
 
+### An integral of `sgn(x)` over a quadratic with letters is right with a letter as a bound at the jump
+
+**Silent.** At `x = 0` the antiderivative jumps, and where `a^2 = b^2` it has a pole there. For that one case the jump was not counted at
+other values of `a` and `b` either.
+
+| Input | At | Was (2.11.6) | Now |
+|---|---|---|---|
+| `integral(sgn(x)/((x+a)^2-b^2), x, t, 7)` | `a = 3`, `b = 1`, `t = 0` | `-0.10033…` | `0.24623…` |
+| `integral(sgn(x)/((x+a)^2-b^2), x, t, 7)` | `a = 3`, `b = 1`, `t = -1` | `NaN` | `0.04350…` |
+
+[#3244](https://github.com/asc-community/AngouriMath/issues/3244)
+
 ## 2.11.6 — since 2.11.5
 
 ### A definite integral with letters has no value across a pole in the case of an equation between them

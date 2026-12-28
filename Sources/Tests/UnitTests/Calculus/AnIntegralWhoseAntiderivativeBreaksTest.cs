@@ -338,6 +338,18 @@ namespace AngouriMath.Tests.Calculus
         public void Issue3244_ACaseHasItsLimitAtAnInfiniteBound(string integrand, string from, string to, string at, double? expected)
             => HasTheValueAt(at, expected, Integral(integrand, from, to));
 
+        // At a^2 = b^2 the jump of the antiderivative at x = 0 is a pole, and for that alone it was not counted: with t = 0 the first was -0.1003.
+        // https://github.com/asc-community/AngouriMath/issues/3244
+        [Theory]
+        [InlineData("sgn(x) / ((x + a)^2 - b^2)", "t", "7", "a = 3, b = 1, t = 0", 0.246238242548897059)]
+        [InlineData("sgn(x) / ((x + a)^2 - b^2)", "t", "7", "a = 3, b = 1, t = -1", 0.0435056884948148780)]
+        [InlineData("sgn(x) / ((x + a)^2 - b^2)", "t", "7", "a = 3, b = 1, t = 1", 0.155077464151919745)]
+        [InlineData("sgn(x) / ((x + a)^2 - b^2)", "t", "+oo", "a = 3, b = 1, t = 0", 0.346573590279972655)]
+        [InlineData("sgn(x) / ((x + a)^2 - b^2)", "-oo", "t", "a = -4, b = 1, t = 0", -0.255412811882995342)]
+        [InlineData("sqrt((x - a)^2) / ((x - a)^2 + b)^2", "-oo", "t", "a = 1, b = 2, t = 3", 0.416666666666666667)]
+        public void Issue3244_AJumpThatIsAPoleAtOneValueIsCounted(string integrand, string from, string to, string at, double expected)
+            => HasTheValueAt(at, expected, Integral(integrand, from, to));
+
         // The case c < 0 has no limit that is found, and no case is right as it is written: the integral was unevaluated, and is not NaN.
         // https://github.com/asc-community/AngouriMath/issues/3244
         [Fact]

@@ -77,13 +77,14 @@ namespace AngouriMath
                 {
                     // Compared where its own condition holds: elsewhere a pole is between the bounds, and the limits asked for there are lost.
                     var (unconditioned, own) = value is Providedf(var body, var condition) ? (body, condition) : (value, Boolean.True);
+                    var undefinedAsAWhole = false;
                     return known.Agree(unconditioned, own, twice, out var undefinedAtMost) ? value
                         : ThroughItsHomogeneity(expr, x, from, to, parameters)
                             ?? (WithItsLimits(antiderivative, value, Boolean.True) is { } limited && !ReferenceEquals(limited, value) ? limited : null)
                             // As a whole, where it differs at one value of a parameter alone, as at a = 0.
-                            ?? (known.Agree(value, Boolean.True, twice, out _) ? value : null)
+                            ?? (known.Agree(value, Boolean.True, twice, out undefinedAsAWhole) ? value : null)
                             ?? WhereNothingBreaks(antiderivative, x, from, to, Boolean.True, known)
-                            ?? (undefinedAtMost ? value : null);
+                            ?? (undefinedAtMost || undefinedAsAWhole ? value : null);
                 }
                 var cases = new List<(Providedf Case, Providedf Valued, bool Agrees, bool UndefinedAtMost)>();
                 var again = new List<Providedf>();
