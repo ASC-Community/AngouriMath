@@ -180,7 +180,7 @@ namespace AngouriMath
                 // root c of 1/(a x^4 + 1), imaginary for a < 0, whose integral over [0, 1] had a value at a = -2, across a pole.
                 // https://github.com/asc-community/AngouriMath/issues/3133
                 foreach (var node in read.Nodes.Distinct())
-                    if (MayPassTheEndsOfItsCut(node, x) && node.DirectChildren[0] is var ofTheCut
+                    if (MayPassTheEndsOfItsCut(node, x, from.Vars.Concat(to.Vars).Any(static name => !name.IsConstant)) && node.DirectChildren[0] is var ofTheCut
                         && !isEmpty && (samples.Count == 0 && !IsRealForRealNames(ofTheCut) || samples.Any(sample => !TreeAnalyzer.IsRealValued(At(ofTheCut, sample.Values), x)) || IsNotRealFurtherOut(ofTheCut, from, to, samples)))
                         zeros.Add(((ofTheCut is Divf(var above, var below) ? SquareOf(above) + SquareOf(below) : SquareOf(ofTheCut) + 1).InnerSimplified, null));
                 zeros = zeros.Distinct().ToList();

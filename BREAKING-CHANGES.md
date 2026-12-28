@@ -136,6 +136,19 @@ letters as the bounds that are both negative, also where it was right: `a = 1`, 
 
 [#3247](https://github.com/asc-community/AngouriMath/issues/3247)
 
+### A definite integral over a pole has no value where only its bounds are letters
+
+**Silent.** `arctan(sqrt(x - 1))` is unbounded at 0, where `sqrt(x - 1)` is `i`, and the integral of `sqrt(x - 1)/x` over 0 does not exist. Such a
+pole was looked for only where the integrand has a letter. Now the answer has the condition that 0 is not between the bounds.
+
+| Input | At | Was (2.11.6) | Now |
+|---|---|---|---|
+| `integral(sqrt(x-1)/x, x, s, t)` | `s = -3/2`, `t = 1` | `3.1416 - 1.6713 i` | no value |
+| `integral(1/(x*sqrt(x-1)), x, s, t)` | `s = -1`, `t = 5` | `-0.9273 - 1.7627 i` | no value |
+| `integral(sqrt(x-1)/x, x, s, t)` | `s = 2`, `t = 3` | `0.4886` | the same |
+
+[#3251](https://github.com/asc-community/AngouriMath/issues/3251)
+
 ## 2.11.6 — since 2.11.5
 
 ### A definite integral with letters has no value across a pole in the case of an equation between them

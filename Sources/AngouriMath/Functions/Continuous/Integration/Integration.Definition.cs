@@ -317,7 +317,7 @@ namespace AngouriMath
                     ? InOneDirection(atTheTop, -atTheBottom)
                         // The points where an arctangent with a symbol in its argument is unbounded are not among the breaks.
                         // https://github.com/asc-community/AngouriMath/issues/3133
-                        ?? (antiderivative.Nodes.Any(node => MayPassTheEndsOfItsCut(node, x))
+                        ?? (antiderivative.Nodes.Any(node => MayPassTheEndsOfItsCut(node, x, hasLetterBounds: false))
                             ? WithItsSymbolicBreaks(antiderivative, x, from, to, WithTheCuts(atTheTop - atTheBottom), given, integrand: integrand) : WithTheCuts(atTheTop - atTheBottom))
                     : null);
             if (lower > upper)
@@ -2218,11 +2218,11 @@ namespace AngouriMath
         private const int LimitsAtABound = 2000;
         /// <summary>
         /// Whether <paramref name="node"/> is an arctangent or arccotangent whose argument has a symbol beside
-        /// <paramref name="x"/> and is not seen to be real, and so may be <c>i</c> or <c>-i</c>, where they are unbounded.
+        /// <paramref name="x"/>, or a bound has one, and is not seen to be real, and so may be <c>i</c> or <c>-i</c>, where they are unbounded.
         /// </summary>
-        private static bool MayPassTheEndsOfItsCut(Entity node, Variable x)
+        private static bool MayPassTheEndsOfItsCut(Entity node, Variable x, bool hasLetterBounds)
             => node is Arctanf or Arccotanf && node.DirectChildren[0] is var argument && argument.ContainsNode(x)
-                && argument.Vars.Any(name => name != x && !name.IsConstant) && !TreeAnalyzer.IsRealValued(argument, x);
+                && (hasLetterBounds || argument.Vars.Any(name => name != x && !name.IsConstant)) && !TreeAnalyzer.IsRealValued(argument, x);
 
         /// <summary>How many the limit beside a break with a symbol in it may.</summary>
         private const int LimitsBesideASymbolicBreak = 100;

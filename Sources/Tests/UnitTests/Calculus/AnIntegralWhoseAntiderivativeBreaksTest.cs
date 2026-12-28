@@ -543,6 +543,19 @@ namespace AngouriMath.Tests.Calculus
         public void Issue3247_NothingStepsAtItsCutBetweenTheBounds(string integrand, string from, string to, string at, double? re, double? im)
             => HasTheComplexValueAt(integrand, from, to, at, re, im);
 
+        // An arctangent is unbounded where its argument is i, at the pole of the integrand, also where only a bound is a letter.
+        // https://github.com/asc-community/AngouriMath/issues/3251
+        [Theory]
+        [InlineData("sqrt(x - 1) / x", "s", "t", "s = -3/2, t = 1", null, null)]
+        [InlineData("sqrt(x - 1) / x", "s", "t", "s = 2, t = 3", 0.488590215292068, 0d)]
+        [InlineData("1 / (x sqrt(x - 1))", "s", "t", "s = -1, t = 5", null, null)]
+        [InlineData("1 / (x sqrt(x - 1))", "s", "t", "s = 2, t = 5", 0.643501108793284, 0d)]
+        [InlineData("1 / (x sqrt(-1 - x^2))", "s", "t", "s = -1/2, t = 3/2", null, null)]
+        [InlineData("1 / (x sqrt(x^4 - 1))", "-1", "t", "t = 1", null, null)]
+        [InlineData("sqrt(x + 1/4) / (x^2 - 4)", "s", "t", "s = -3, t = 1/2", null, null)]
+        public void Issue3251_APoleOfAnArctangentBetweenBoundsThatAreLetters(string integrand, string from, string to, string at, double? re, double? im)
+            => HasTheComplexValueAt(integrand, from, to, at, re, im);
+
         // Left unevaluated, it has its value once the letter is a number. https://github.com/asc-community/AngouriMath/issues/3247
         [Fact]
         public void Issue3247_AStepBetweenNumbersLeavesTheIntegral()
