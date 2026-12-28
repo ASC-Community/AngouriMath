@@ -506,6 +506,18 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1 / (x + sqrt(x + a))", "s", "t", "a = 1, s = 1, t = 2", 0.3299429708346094, 0d)]
         [InlineData("1 / ((x + a)^(1/4) + 1)", "s", "t", "a = 1, s = 0, t = 2", 0.9192985024510311, 0d)]
         [InlineData("ln(x / sqrt(x^2 + a))", "s", "t", "a = -1, s = 2, t = 3", 0.09172503508687645, 0d)]
+        // Where the step is not placed, a value is given where the radicand is not negative between the bounds.
+        [InlineData("1 / (sqrt(x^2 + a x + b) (x^2 + c))", "s", "t", "a = 1, b = 1, c = 4, s = 0, t = 3", 0.28809677392249416, 0d)]
+        [InlineData("x * sqrt(x^2 + 2 x + a) / (x^2 + c)", "s", "t", "a = 3, c = 1, s = -1, t = 2", 1.5430163440843607, 0d)]
+        [InlineData("1 / (x + sqrt(x^2 + a))", "s", "t", "a = 1, s = 1, t = 2", 0.31009214039287584, 0d)]
+        [InlineData("1 / (x + sqrt(x^2 + a))", "s", "t", "a = -1, s = 2, t = 3", 0.2123047590067268, 0d)]
+        [InlineData("1 / (x + sqrt(x^2 + a))", "s", "t", "a = -1, s = 0, t = 3", null, null)]
+        [InlineData("arctan(x / sqrt(x^2 + a))", "1", "3", "a = 1", 1.43414392881, 0d)]
+        [InlineData("arctan(sqrt(x^2 + a))", "0", "1", "a = 1", 0.850779230317, 0d)]
+        [InlineData("(x^2 + a)^(3/2) / (x^2 + 1)", "1", "3", "a = 4", 9.4435294238, 0d)]
+        // a x^2 + b x at an infinite bound has the sign of its leading term.
+        [InlineData("1 / ((x^2 + 1) sqrt(x^2 + a + b))", "-oo", "t", "a = -1, b = 1/4, t = -1", 0.4452151099536981, 0d)]
+        [InlineData("1 / ((x^2 + 1) sqrt(b x^2 + a))", "-oo", "+oo", "a = 4, b = 1", 1.2091995761561452, 0d)]
         public void Issue3246_ALogarithmOverARootDoesNotStepBetweenTheBounds(string integrand, string from, string to, string at, double? re, double? im)
         {
             var integral = Integral(integrand, from, to);
@@ -529,12 +541,9 @@ namespace AngouriMath.Tests.Calculus
         public void Issue3246_TheConditionOfACaseIsNotAskedInAnother(string value, double expected)
             => IsNear(expected, Integral("sqrt(a - x^2) / (x^2 + 1)", "-1/2", "2").Simplify().Substitute("a", value));
 
-        // The logarithm has the root of -4 c in it, which is not real for every c, or the square of the root of x^2 + a. https://github.com/asc-community/AngouriMath/issues/3246
-        [Theory]
-        [InlineData("1 / (sqrt(x^2 + a x + b) (x^2 + c))")]
-        [InlineData("x * sqrt(x^2 + 2 x + a) / (x^2 + c)")]
-        [InlineData("1 / (x + sqrt(x^2 + a))")]
-        public void Issue3246_AStepThatIsNotDecidedLeavesTheIntegral(string integrand)
-            => Assert.IsType<Integralf>(Integral(integrand, "s", "t"));
+        // The radicand is no polynomial, and where it is negative is not known. https://github.com/asc-community/AngouriMath/issues/3246
+        [Fact]
+        public void Issue3246_AStepThatIsNotDecidedLeavesTheIntegral()
+            => Assert.IsType<Integralf>(Integral("sin(x) / ((cos(x) + 3) sqrt(cos(x) + 2 a))", "-1", "2"));
     }
 }

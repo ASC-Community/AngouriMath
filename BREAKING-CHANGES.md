@@ -103,15 +103,16 @@ step is between the bounds.
 | `integral(sqrt(x+a)/(x+b)^(3/2), x, 1, 4)` | `a = -4`, `b = 4` | `6.5143 i` | no value | `0.2311 i` |
 | `integral(ln(-1-sqrt(a*x^2+1)), x, s, t)` | `a = -1`, `s = -2`, `t = 3` | `2.8237 - 13.0004 i` | no value | `2.8237 - 0.4340 i` |
 
-Where a step cannot be placed, the logarithm is read at a number of values for the letters. If one of them shows a step, the integral
-is left unevaluated, also at values of the letters where its value was right. That is so for:
+Where a step cannot be placed, the logarithm is read at a number of values for the letters. If one of them may show a step, the
+integral has its value only where no radicand is negative between the bounds. That is so for:
 
 - `1/(sqrt(x^2 + a x + b) (x^2 + c))` and `x sqrt(x^2 + a x + b)/(x^2 + c)`, with the letter `c` outside the root;
-- `1/(x + sqrt(x^2 + a))` and `1/(sqrt(x^2 + a) - x)`;
-- `ln(x - sqrt(x^2 + a))`, `ln((1 + sqrt(x^2 + a))/(1 - sqrt(x^2 + a)))` and `ln((sqrt(x^2 + a) + 1)/(sqrt(x^2 + a) - 1))`.
+- `(x^2 + a)^(3/2)/(x^2 + 1)`, `1/(x + sqrt(x^2 + a))` and `ln(x - sqrt(x^2 + a))`;
+- `arctan(sqrt(x^2 + a))`, `arctan(x/sqrt(x^2 + a))` and `ln((1 + sqrt(x^2 + a))/(1 - sqrt(x^2 + a)))`.
 
-With the numbers put in first some of them have a value. Where two logarithms step at one place and the steps cancel, there is
-no value either: `ln(-1 - sqrt(x + a))` across 1 at `a = -1`.
+Where a radicand is negative, some of these had a right value, and have none now. With the numbers put in first they may have
+it. If the radicand is no polynomial of degree 2 or less, as in `sin(x)/((cos(x) + 3) sqrt(cos(x) + 2 a))`, the integral is left
+unevaluated.
 
 [#3246](https://github.com/asc-community/AngouriMath/issues/3246)
 

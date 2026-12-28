@@ -110,7 +110,7 @@ namespace AngouriMath
             }
 
             // Between the bounds, in a logarithm that is over a root with a letter; null where one is no quadratic polynomial. Where the
-            // arguments hold nothing else that may not be real, they are real there and on no cut's other side.
+            // arguments hold nothing else that may not be real, they are real there, and no logarithm steps.
             Entity? NoRadicandIsNegative(out bool isReal)
             {
                 Entity zero = Number.Integer.Zero;
