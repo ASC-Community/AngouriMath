@@ -249,5 +249,157 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("(x - a)^2 / (x^2 - a^2)", "0", "1", "1/2", -0.0986122886681096914)]
         public void Issue3145_ACommonFactorIsNoPole(string integrand, string from, string to, string a, double? expected)
             => HasTheValue(expected, Integral(integrand, from, to), a, "1");
+
+        // The case of an equation between the letters, with a pole between the bounds where it is met.
+        // https://github.com/asc-community/AngouriMath/issues/3241
+        [Theory]
+        [InlineData("1 / (x^2 + n x + m)", "0", "1", "n = -1, m = 1/4", null)]
+        [InlineData("1 / (x^2 + n x + m)", "0", "1", "n = 1, m = 1/4", 4d / 3)]
+        [InlineData("1 / (x^2 + n x + m)", "0", "1", "n = -3, m = 9/4", 4d / 3)]
+        [InlineData("1 / (x^2 + n x + m)^2", "0", "1", "n = -1, m = 1/4", null)]
+        [InlineData("1 / (x^2 + n x + m)^2", "0", "1", "n = 1, m = 1/4", 2.56790123456790123)]
+        [InlineData("1 / ((x + c) (x + k))", "0", "1", "c = -1/2, k = -1/2", null)]
+        [InlineData("1 / ((x + c) (x + k))", "0", "1", "c = 2, k = 2", 1d / 6)]
+        [InlineData("1 / (x^2 + n x)", "1/2", "m", "n = 0, m = -3", null)]
+        [InlineData("1 / (x^2 + n x)", "1/2", "m", "n = 0, m = 3", 5d / 3)]
+        [InlineData("x / (x^2 + n x + m)", "0", "1", "n = -1, m = 1/4", null)]
+        [InlineData("x / (x^2 + n x + m)", "0", "1", "n = 1, m = 1/4", 0.431945622001443025)]
+        // The pole is between the bounds at none of the values from the list.
+        [InlineData("1 / (x^2 + n x + m)", "2", "21/10", "n = -41/10, m = 1681/400", null)]
+        [InlineData("1 / (x^2 + n x + m)", "2", "21/10", "n = -2, m = 1", 1d / 11)]
+        // Three letters, two of them in one equation, and the case of a = 0.
+        [InlineData("1 / (a x^2 + b x + c)", "0", "1", "a = 4, b = -4, c = 1", null)]
+        [InlineData("1 / (a x^2 + b x + c)", "0", "1", "a = 1, b = 1, c = 1/4", 4d / 3)]
+        [InlineData("1 / (a x^2 + b x + c)", "0", "1", "a = 0, b = -2, c = 1", null)]
+        [InlineData("1 / (a x^2 + b x + c)", "0", "1", "a = 0, b = 2, c = 1", 0.549306144334054846)]
+        [InlineData("1 / (x^2 + n x + m)", "a", "b", "n = -1, m = 1/4, a = 0, b = 1", null)]
+        [InlineData("1 / (x^2 + n x + m)", "a", "b", "n = -1, m = 1/4, a = 1, b = 2", 4d / 3)]
+        // The root there is real for letters of two signs, sqrt(-c/b), and not real for the rest, where it is no pole.
+        [InlineData("x / (a x^4 + b x^2 + c)", "0", "1", "a = 0, b = 1, c = 1", 0.346573590279972655)]
+        [InlineData("x / (a x^4 + b x^2 + c)", "0", "1", "a = 0, b = 4, c = -1", null)]
+        [InlineData("x / (a x^4 + b x^2 + c)", "0", "1", "a = 1, b = 2, c = 1", 0.25)]
+        [InlineData("x / (a x^4 + b x^2 + c)", "0", "1", "a = 4, b = -4, c = 1", null)]
+        [InlineData("x^3 / (a x^4 + b x^2 + c)", "0", "1", "a = 0, b = 2, c = 1", 0.112673463916486289)]
+        [InlineData("1 / (a e^(2 x) + b e^x + c)", "0", "1", "a = 0, b = 1, c = 1", 0.379885493041722475)]
+        [InlineData("1 / (a e^(2 x) + b e^x + c)", "0", "1", "a = 0, b = 1, c = -2", null)]
+        public void Issue3241_APoleInTheCaseOfAnEquationIsSeen(string integrand, string from, string to, string at, double? expected)
+            => HasTheValueAt(at, expected, Integral(integrand, from, to));
+
+        // Up to an infinite bound the case beside that of the equation came to +oo/+oo, and had no value where the integral has one.
+        // Unevaluated, it is found at the numbers. https://github.com/asc-community/AngouriMath/issues/3241
+        [Theory]
+        [InlineData("1 / (a x^2 + b x + c)", "0", "+oo", "a = 1, b = 3, c = 2", 0.693147180559945309)]
+        [InlineData("1 / (a x^2 + b x + c)", "0", "+oo", "a = 1, b = 2, c = 1", 1d)]
+        [InlineData("1 / ((a x + b) (c x + k))", "1", "+oo", "a = 1, b = 1, c = 1, k = 2", 0.405465108108164382)]
+        [InlineData("1 / (e^(2 x) + a e^x + b)", "1", "+oo", "a = 3, b = 2", 0.0375393305521972895)]
+        [InlineData("1 / ((x + a)^2 + b)", "-oo", "0", "a = -3, b = -2", 0.361950011449990574)]
+        [InlineData("1 / ((x + a)^2 + b)", "-oo", "0", "a = -1, b = 0", 1d)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = 1, c = 1", 0.604599788078072616)]
+        public void Issue3241_ACaseWithoutAValueIsNotTheIntegral(string integrand, string from, string to, string at, double expected)
+        {
+            var integral = Integral(integrand, from, to);
+            foreach (var letter in at.Split(','))
+                integral = integral.Substitute(letter.Split('=')[0].Trim(), letter.Split('=')[1].Trim());
+            IsNear(expected, integral.InnerSimplified);
+        }
+
+        private static void HasTheValueAt(string at, double? expected, Entity integral)
+        {
+            Assert.DoesNotContain(integral.Nodes, node => node is Integralf);
+            foreach (var letter in at.Split(','))
+                integral = integral.Substitute(letter.Split('=')[0].Trim(), letter.Split('=')[1].Trim());
+            if (expected is { } value)
+                IsNear(value, integral);
+            else
+                Assert.False(Assert.IsAssignableFrom<Number.Complex>(integral.Evaled).IsFinite);
+        }
+
+        // The poles are at the roots of a cubic with a letter in each, whose equations are not solved.
+        // https://github.com/asc-community/AngouriMath/issues/3243
+        [Fact]
+        public void Issue3243_APoleThatCannotBeKeptOutLeavesTheIntegral()
+            => Assert.Contains(Integral("(3x^2 + a) / (x^3 + a x + b - 30)", "0", "1").Nodes, node => node is Integralf);
+
+        // Cases that hold at none of the values from the list, beyond a border or between two.
+        // https://github.com/asc-community/AngouriMath/issues/3243
+        [Theory]
+        [InlineData("1 / (x^2 - a + 30)", "0", "1", "a = 61/2", null)]
+        [InlineData("1 / (x^2 - a + 30)", "0", "1", "a = 40", -0.103548829491406193)]
+        [InlineData("1 / (x^2 - a + 30)", "0", "1", "a = 20", 0.0968534082340389291)]
+        [InlineData("1 / (x^2 - a + b + 30)", "0", "1", "a = 61/2, b = 0", null)]
+        [InlineData("1 / (x^2 - a + b + 30)", "0", "1", "a = 41, b = 1", -0.103548829491406193)]
+        [InlineData("1 / (x^2 + n x + m - 100)", "0", "1", "n = -99, m = 597/4", null)]
+        [InlineData("1 / (x^2 + n x + m + 100)", "0", "1", "n = 0, m = -401/4", null)]
+        [InlineData("1 / (x^2 + n x + m + 100)", "0", "1", "n = 0, m = -102", -0.623225240140230513)]
+        [InlineData("1 / (x^2 + (a - 30) (a - 32))", "0", "1", "a = 159/5", null)]
+        [InlineData("1 / (x^2 + (a - 30) (a - 32))", "1", "2", "a = 30", 0.5)]
+        // The equation for a pole between the bounds has a square root in it.
+        [InlineData("1 / (x^2 + n x + m)", "2", "21/10", "n = -101/20, m = 123/20", null)]
+        [InlineData("1 / (x^2 + n x + m)", "2", "21/10", "n = 7, m = 12", 0.00327332534496914911)]
+        [InlineData("x / (x^4 + n x^2 + m)", "0", "b", "n = -9/4, m = 1/2, b = 6/5", null)]
+        [InlineData("x / (x^4 + n x^2 + m)", "0", "b", "n = -5, m = 6, b = 1", 0.143841036225890438)]
+        // Answered without cases, by two arctangents that are real at every value from the list.
+        [InlineData("1 / ((x^2 - a + 30) (x^2 - b + 25))", "0", "1", "a = 61/2, b = 1", null)]
+        [InlineData("1 / ((x^2 - a + 30) (x^2 - b + 25))", "0", "1", "a = 3, b = 101/4", null)]
+        [InlineData("1 / ((x^2 - a + 30) (x^2 - b + 25))", "0", "1", "a = 40, b = 1", -0.00425443655760033631)]
+        [InlineData("1 / ((x^2 - a + 30) (x^2 - b + 25))", "0", "1", "a = 29, b = 20", 0.149332372820980360)]
+        [InlineData("1 / ((x^2 - a + 30) (x^2 + 25))", "0", "1", "a = 61/2", null)]
+        [InlineData("1 / ((x^2 - a + 30) (x^2 + 25))", "0", "1", "a = 3", 0.00144471127300097664)]
+        // The equation for the pole has a root within a root, which the solver does not come to an end with.
+        [InlineData("x^3 / (x^4 + (b + 1) x^2 + c)", "0", "1", "b = 1, c = 1", 0.0965735902799726547)]
+        [InlineData("x^3 / (x^4 + (b + 1) x^2 + c)", "0", "1", "b = -5/2, c = 1/4", null)]
+        [InlineData("x^2 / (x^12 + b x^6 + c - 30)", "0", "1", "b = 1, c = 31", 0.242700971075193962)]
+        // The pole at e^sqrt(-25 - b) is not real for b = -24, and is outside the bounds or between them for b = -26.
+        [InlineData("ln(x) / (x (ln(x)^2 + b + 25) (ln(x)^2 + c - 100))", "1", "t", "b = -24, c = 101, t = 2", 0.162265539467079502)]
+        [InlineData("ln(x) / (x (ln(x)^2 + b + 25) (ln(x)^2 + c - 100))", "1", "t", "b = -26, c = 99, t = 2", 0.462376865605142676)]
+        [InlineData("ln(x) / (x (ln(x)^2 + b + 25) (ln(x)^2 + c - 100))", "1", "t", "b = -26, c = 99, t = 4", null)]
+        // The pole there is real at every value from the list, and not where (b - 100)^2 < 4 (c - 100).
+        [InlineData("1 / (x (ln(x)^4 + (b - 100) ln(x)^2 + c - 100))", "1/2", "3", "b = 403/4, c = 508/5", 0.934343082101478797)]
+        [InlineData("1 / (x (ln(x)^4 + (b - 100) ln(x)^2 + c - 100))", "1/2", "3", "b = 98, c = 1009/10", null)]
+        // The pole is at the cube root of a negative number, which is real.
+        [InlineData("x^2 / (x^6 + b x^3 + c)", "-2", "t", "b = 2, c = 1, t = 0", null)]
+        [InlineData("x^2 / (x^6 + b x^3 + c)", "-2", "t", "b = 9/8, c = 1/8, t = 0", null)]
+        [InlineData("x^2 / (x^6 + b x^3 + c)", "-2", "t", "b = 1, c = 1, t = 0", 0.761884571839183)]
+        // The equation for the pole is not solved, and the condition is written all the same.
+        [InlineData("1 / (x - a^5)", "1", "2", "a = 11/10", null)]
+        [InlineData("1 / (x - a^5)", "1", "2", "a = 3", -0.00414079266603140)]
+        [InlineData("1 / (x - a^7 + 100)", "0", "1", "a = 483/250", null)]
+        [InlineData("x / (x^2 - (a^2 + 1)^3 + 30)", "0", "1", "a = 291/200", null)]
+        [InlineData("x / (x^2 - (a^2 + 1)^3 + 30)", "0", "1", "a = 1", 0.0222258812854169187)]
+        [InlineData("cos(x) / (sin(x) - a^5 + 30)", "0", "1", "a = 1983/1000", null)]
+        [InlineData("cos(x) / (sin(x) - a^5 + 30)", "0", "1", "a = 1", 0.0286032398716211781)]
+        // Only the larger root is between the bounds, and the smaller one is not real.
+        [InlineData("x / (x^4 + (b - 100) x^2 + c + 25)", "0", "1", "b = 501/5, c = -2503/100", null)]
+        [InlineData("x / (x^4 + (b - 100) x^2 + c + 25)", "0", "1", "b = 105, c = 1", 0.0174037047713216899)]
+        [InlineData("x / (x^4 + (b - 100) x^2 + c + 25)^2", "0", "1", "b = 501/5, c = -2503/100", null)]
+        // The antiderivative is 0/0 at a = -b, which says nothing of the rest.
+        [InlineData("1 / (a + b sin(x)^2)", "2", "21/10", "a = 1, b = 7/20", 0.0784084283198246245)]
+        [InlineData("1 / (a + b sin(x)^2)", "2", "21/10", "a = -1811/500, b = 23/5", null)]
+        // The smaller root is between the bounds for b < 0 < t alone, and that of x^3/... is seen half way between them at 0, where x^3 is 0.
+        [InlineData("(x^2 + 1) / (x^4 + b x^2 + c^5 - 100)", "0", "t", "b = -6, c = 253/100, t = 3/2", null)]
+        [InlineData("(x^2 + 1) / (x^4 + b x^2 + c^5 - 100)", "0", "t", "b = 1, c = 3, t = 1", 0.00928151819736466147)]
+        [InlineData("x^3 / (x^4 + b x^2 + c - 50)", "s", "t", "b = -2, c = 1272/25, s = 0, t = -1", null)]
+        // 2 sin(x) - sqrt(-4 c) is not real for c > 0, and the product of its values at -1 and 1 is.
+        [InlineData("cos(x) sin(x)^2 / ((sin(x)^2 + a) (sin(x)^2 + b) (sin(x)^2 + c))", "-1", "1", "a = 2, b = 3, c = 4", 0.0110388774694603164)]
+        // A pole that is shown to be nowhere takes no answer back.
+        [InlineData("e^x (e^x)^2 / (((e^x)^2 + b) ((e^x)^2 + c - 30))", "0", "1", "b = 1, c = 32", 0.239704782106193459)]
+        [InlineData("e^x (e^x)^2 / (((e^x)^2 + b) ((e^x)^2 + c - 30))", "0", "1", "b = -1/4, c = 32", 0.379650633906522186)]
+        [InlineData("sqrt(x^2 + a x + 1) / (x^2 + 1)", "1", "3", "a = -1", 0.714385873208506716)]
+        [InlineData("arctan(x + a) / (x + b)^3", "-1", "3", "a = 1, b = 3", 0.0690287082670038513)]
+        [InlineData("cos(x) / ((a sin(x) + b - 30) (sin(x) + c))", "-1", "1", "a = 1/2, b = 31, c = 2", 1.02246628400393145)]
+        // What is zero at the pole is real between the bounds for some values of the letters alone.
+        [InlineData("a^x / (a^x + b)", "0", "1", "a = 2, b = 3", 0.321928094887362348)]
+        [InlineData("a^x / (a^x + b)", "0", "1", "a = 2, b = -3/2", null)]
+        [InlineData("(ln(x) + 1) / (x ln(x) + a)", "1", "2", "a = 1", 0.869741686191943864)]
+        [InlineData("(ln(x) + 1) / (x ln(x) + a)", "1", "2", "a = -1", null)]
+        // The sixth roots that are not real for any letters are at 0 for c = 0, where the real one is too.
+        [InlineData("x^5 / (a x^6 + c)", "s", "t", "a = 1, c = 2, s = -1, t = 2", 0.515173742226385976)]
+        [InlineData("x^5 / (a x^6 + c)", "s", "t", "a = 1, c = -2, s = -1, t = 2", null)]
+        [InlineData("x^5 / (a x^6 + c)", "s", "t", "a = 1, c = 0, s = -1, t = 2", null)]
+        [InlineData("x^2 / ((x^6 + b) (x^3 + c))", "-1", "2", "b = 16, c = 4", 0.0204584905909584636)]
+        [InlineData("x^2 / ((x^6 + b) (x^3 + c))", "-1", "2", "b = -1/2, c = 4", null)]
+        [InlineData("x^2 / ((x^6 + b) (x^3 + c))", "-1", "2", "b = 0, c = 4", null)]
+        public void Issue3243_APoleAtFewValuesOfTheLettersIsSeen(string integrand, string from, string to, string at, double? expected)
+            => HasTheValueAt(at, expected, Integral(integrand, from, to));
     }
 }

@@ -40,6 +40,73 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.6 — since 2.11.5
+
+### A definite integral with letters has no value across a pole in the case of an equation between them
+
+**Silent.** The integral of `1/(x^2 + n x + m)` is written in cases, and one of them is the equation `4 m = n^2`, where the
+quadratic is a square. The poles between the bounds are looked for at values of the letters. None of them, or too few, met the
+equation, so no pole was found, and that case had its value whatever the letters are. The equation is solved for a letter now, and
+the case is provided that the pole is not between the bounds. The same holds for the case `a = 0` of `1/(a x^2 + b x + c)`, and for the other
+integrals with such a case.
+
+| Input | At | Was (2.11.5) | Now |
+|---|---|---|---|
+| `integral(1/(x^2 + n*x + m), x, 0, 1)` | `n = -1`, `m = 1/4` | `-4` | no value |
+| `integral(1/((x+c)*(x+k)), x, 0, 1)` | `c = -1/2`, `k = -1/2` | `-4` | no value |
+| `integral(1/(x^2+n*x), x, 1/2, m)` | `n = 0`, `m = -3` | `7/3` | no value |
+| `integral(1/(x^2+n*x+m)^2, x, 0, 1)` | `n = -1`, `m = 1/4` | `-16/3` | no value |
+| `integral(x/(x^2+n*x+m), x, 0, 1)` | `n = -1`, `m = 1/4` | `-2` | no value |
+| `integral(1/(a*x^2+b*x+c), x, 0, 1)` | `a = 0`, `b = -2`, `c = 1` | `-pi i / 2` | no value |
+
+In the first, the case was `4 / (n * (n + 2))`, and is that provided `n >= 0 or -n / 2 >= 1`. A right value of before is the same
+now, but where the numerator is zero at the pole as well: that of `x^2/(x^2 + n x + m)` over `[-1, 3]` is 4 for
+`n = m = 0`, and has no value there now, as `x^2/(x + c)^2` had none at `c = 0`.
+
+[#3241](https://github.com/asc-community/AngouriMath/issues/3241)
+
+### A definite integral with letters has no value across a pole that is there at few values of them
+
+**Silent.** The poles between the bounds are looked for at values of the letters, up to 47/4. A case such as `a > 30` holds at
+none of them, so no pole was found there, and its value had no condition. It is read at values beside those where the case
+begins to hold now. A pole that is between the bounds for a short range of the letters was missed as well, where the equation
+for that range has a square root in it. It is solved now. An answer without cases had the same fault: that of
+`1/((x^2 - a + 30)*(x^2 - b + 25))` has two arctangents, which are real at every value tried, and are not for `a > 30`.
+
+| Input | At | Was (2.11.5) | Now |
+|---|---|---|---|
+| `integral(1/(x^2 - a + 30), x, 0, 1)` | `a = 61/2` | `-1.24645… - 2.22144…i` | no value |
+| `integral(1/(x^2 + n*x + m + 100), x, 0, 1)` | `n = 0`, `m = -401/4` | `-1.09861… - 3.14159…i` | no value |
+| `integral(1/(x^2 + (a-30)*(a-32)), x, 0, 1)` | `a = 159/5` | `-1.15524… - 2.61799…i` | no value |
+| `integral(1/(x^2 + n*x + m), x, 2, 21/10)` | `n = -101/20`, `m = 123/20` | `-0.11090… + 3.30693…i` | no value |
+| `integral(x/(x^4 + n*x^2 + m), x, 0, b)` | `n = -9/4`, `m = 1/2`, `b = 6/5` | `-0.80948… + 0.89759…i` | no value |
+| `integral(1/((x^2 - a + 30)*(x^2 - b + 25)), x, 0, 1)` | `a = 61/2`, `b = 1` | `-0.05255… + 0.09067…i` | no value |
+
+A right value of before is the same now, but where the numerator is zero at the pole as well: that of
+`(x - 1/2)/(x^2 - a + 30)` over `[0, 1]` is `ln(3)` for `a = 121/4`, and has no value there now. Some integrals that were unevaluated
+are answered now, and the answer has no value where two poles fall together: that of `1/(x*(ln(x)^4 + b*ln(x)^2 + c))` over `[1/2, 3]`
+is `0.02074…` for `b = 18`, `c = 81`.
+
+A pole is looked for at some values of the letters and at five points between the bounds. That finds poles, and does not prove that
+there are none. One can still be missed, as in 2.11.5:
+
+- where two letters are both far from the values tried: the integral of `1/(x^2 + (b-100)*x + c + 25)` over `[0, 1]` is `0.82439…`
+  for `b = 1007/10`, `c = -243/10`;
+- where it is there for a very short range of one letter: that of `1/(x + (a-3)^2 - 1/20)` over `[0, 1]` is `2.94443… - 3.14159…i`
+  for `a = 3`;
+- where the base of `a^x` is negative: that of `1/(a^x + b)` over `[0, 2]` is `0.32689… + 0.93478…i` for `a = -1/3`, `b = 1/3`.
+
+Some integrals that 2.11.5 answered are unevaluated now, as the pole cannot be kept out by a condition, or a case has no value
+where the integral has one. With the numbers put in, they have their values.
+
+| Input | At | Was (2.11.5) | Now |
+|---|---|---|---|
+| `integral(sin(x)/(cos(x)^2+c-30), x, 0, t)` | `c = 31`, `t = 1` | `0.29003…` | unevaluated |
+| `integral(1/(x^a+x), x, a, b)` | `a = 1/2`, `b = 2` | `0.69314…` | unevaluated |
+| `integral(1/((x+a)*sqrt(x+b)), x, 0, +oo)` | `a = 1`, `b = 2` | no value | unevaluated; it is `1.76274…` |
+
+[#3243](https://github.com/asc-community/AngouriMath/issues/3243)
+
 ## 2.11.5 — since 2.11.4
 
 ### A number near a root of an equation is not answered beside the root
