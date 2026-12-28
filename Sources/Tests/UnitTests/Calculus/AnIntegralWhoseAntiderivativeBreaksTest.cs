@@ -540,6 +540,12 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("sqrt(b x^2 + a) / (x^2 + 4)", "s", "t", "a = 4, b = -1/4, s = 2, t = 3", 0.1546012302287911, 0d)]
         [InlineData("sqrt((a - x) / (a + x))", "s", "t", "a = -1, s = 3/2, t = 2", 0d, 0.9685510656245923)]
         [InlineData("arctan(a * sqrt(x^2 - 1))", "s", "t", "a = 3, s = -2, t = 3/2", null, null)]
+        [InlineData("1 / (x (ln(x)^2 + 1))", "s", "+oo", "s = 3", 0.738443417734099, 0d)]
+        [InlineData("1 / (x ln(x) (ln(ln(x))^2 + a))", "s", "t", "a = 2, s = 3, t = 5", 0.182571516327975, 0d)]
+        // The lower bound is the zero of a radicand that is negative up to the other.
+        [InlineData("1 / (2 + sqrt((x + a) / (x + b)))", "s", "t", "a = 1, b = 4, s = -1, t = -5/2", null, null)]
+        [InlineData("1 / (2 + sqrt((x + a) / (x + b)))", "s", "t", "a = 1, b = 4, s = 1, t = 2", 0.374172496416943, 0d)]
+        [InlineData("sqrt((x + a) / (x + b)) / x^2", "s", "t", "a = -2, b = -4, s = 2, t = 3", null, null)]
         public void Issue3247_NothingStepsAtItsCutBetweenTheBounds(string integrand, string from, string to, string at, double? re, double? im)
             => HasTheComplexValueAt(integrand, from, to, at, re, im);
 

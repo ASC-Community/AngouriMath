@@ -130,9 +130,15 @@ bounds, nor what a logarithm is of.
 | `integral(1/(x*(ln(x)^2+a)), x, s, t)` | `a = 1`, `s = 1/2`, `t = 3` | `1.4385` | the same | `1.4385` |
 | `integral(1/(sqrt(x^2-4)*(x^2+1)), x, s, t)` | `s = -1`, `t = 5` | `0.1947 + 0.2947 i` | no value | `0.1947 - 1.1102 i` |
 | `integral(1/((a*x+1)*sqrt(x+1)), x, s, t)` | `a = -4`, `s = -3/2`, `t = 0` | `0.6456 + 1.1528 i` | no value | `0.6456 - 0.2522 i` |
+| `integral(1/(2+sqrt((x+a)/(x+b))), x, s, t)` | `a = 1`, `b = 4`, `s = -1`, `t = -5/2` | `-0.6867 - 0.3328 i` | no value | `-0.6867 + 0.1908 i` |
 
-The first one is left unevaluated until `a` is a number. The integrals of functions of `ln(x)` that have an arctangent have no value for two
-letters as the bounds that are both negative, also where it was right: `a = 1`, `s = -3`, `t = -2`.
+The first one is left unevaluated until `a` is a number. Where a radicand, or what a logarithm is of, is negative between the bounds, some
+of these had a right value, and have none now. With the numbers put in first they may have it. That is so for:
+
+- functions of `ln(x)` that have an arctangent, as the first one at `a = 1`, `s = -3`, `t = -2`, and of `ln(a x)` for `a < 0`;
+- `1/(x + a sqrt(x) + b)`, `arctan(a sqrt(x) + b)` and `ln(a sqrt(x) + b)/sqrt(x)` over negative `x`;
+- `arctan(sqrt(a - x^2))`, `arctan(sqrt(x^2 - 1)/a)` and `arctan(a x/sqrt(x^2 - 1))`;
+- `1/((x + a)^2 sqrt(x))` from `-oo`, which is left unevaluated.
 
 [#3247](https://github.com/asc-community/AngouriMath/issues/3247)
 

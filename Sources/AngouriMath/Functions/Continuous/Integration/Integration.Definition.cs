@@ -211,7 +211,9 @@ namespace AngouriMath
             if (WhereNothingStepsAtItsCut(antiderivative, x, from, to, given, taken) is not { } uncrossed)
                 return null;
             var found = taken.Value;
-            return found is null or { IsNaN: true } || uncrossed == Boolean.True ? found : new Providedf(found, uncrossed);
+            // In one condition: a value with two is not read up to an infinite bound.
+            return found is null or { IsNaN: true } || uncrossed == Boolean.True ? found
+                : found is Providedf(var inner, var under) ? new Providedf(inner, under & uncrossed) : new Providedf(found, uncrossed);
         }
 
         /// <summary><see cref="AcrossTheRange"/> for an antiderivative that is not in cases on the parameters.</summary>

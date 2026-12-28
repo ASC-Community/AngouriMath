@@ -63,7 +63,8 @@ namespace AngouriMath
                 => ArgumentOverACut(node) is { } argument && argument.Nodes.Any(inner => RealWhereNotNegative(inner, x) is not null)
                     && (hasLetterBounds || argument.Vars.Any(name => name != x && !name.IsConstant));
 
-            // sqrt(R) c is on two rays from 0, for R > 0 and R < 0, and arctan has no cut at 0: it steps nowhere, where c is not of x.
+            // sqrt(R) c is on two rays from 0, for R > 0 and R < 0, and arctan has no cut at 0: where c is not of x, only c^2 R = -1 is at an
+            // end of its cut, where the arctangent is unbounded, and that is a pole and no step.
             bool IsATimesOneRoot(Entity argument)
             {
                 if (argument.Nodes.OfType<Powf>().FirstOrDefault(node => RealWhereNotNegative(node, x) is not null) is not { Exponent: Number.Rational { Numerator: var up, Denominator: var index } } root
@@ -106,20 +107,34 @@ namespace AngouriMath
             {
                 // The case of an equation holds at few values, and its integral is defined at fewer.
                 var (read, narrowed, enough) = (0, false, given is not null && TheConjuncts(given).Any(static one => one is Equalsf) ? 2 : 6);
+                var noneIsNegative = NoRadicandIsNegative(out var isReal);
+                var clear = new List<(Entity At, Number.Real From, Number.Real To)>();
                 foreach (var (values, start, end) in BreaksBetweenTheBounds.SamplesOf(antiderivative, x, from, to, given))
                 {
                     var there = At(antiderivative).InnerSimplified;
                     if (At(condition).Evaled != Boolean.True || !IsFinite(there, start) || !IsFinite(there, end))
                         continue;
-                    var crossings = AntiderivativeBreaks.CutCrossings(there, x, start < end ? start : end, start < end ? end : start);
+                    // All is real there, and nothing steps; nor within a range already read, unless that was read much more coarsely.
+                    var (lower, upper) = start < end ? (start, end) : (end, start);
+                    if (isReal && noneIsNegative is not null && At(noneIsNegative).Evaled == Boolean.True
+                        || clear.Any(range => range.From <= lower && upper <= range.To && range.To - range.From is Number.Real { IsFinite: true } length
+                            && length <= 4 * (upper - lower) && range.At == there))
+                    {
+                        read++;
+                        continue;
+                    }
+                    var crossings = AntiderivativeBreaks.CutCrossings(there, x, lower, upper);
                     // One that is not settled matters only where the integral has a value.
                     if (crossings is null && (narrowed || value.Value is { } whole && At(whole).Evaled is not Number.Complex { IsFinite: true }))
                         continue;
                     read++;
                     if (crossings is { Count: 0 })
+                    {
+                        clear.Add((there, lower, upper));
                         continue;
+                    }
                     // The rest is read under the narrower condition, and a step that is seen must not be under it.
-                    if (narrowed || NoRadicandIsNegative(out var isReal) is not { } real || crossings is not null && At(real).Evaled == Boolean.True)
+                    if (narrowed || noneIsNegative is not { } real || crossings is not null && At(real).Evaled == Boolean.True)
                         return null;
                     if (isReal)
                         return real;
@@ -127,7 +142,7 @@ namespace AngouriMath
 
                     Entity At(Entity expr) => values.Aggregate(expr, static (all, pair) => all.Substitute(pair.Key, pair.Value));
                 }
-                return narrowed || read >= enough ? condition : NoRadicandIsNegative(out _);
+                return narrowed || read >= enough ? condition : noneIsNegative;
 
                 bool IsFinite(Entity expr, Entity at) => expr.Substitute(x, at).Evaled is Number.Complex { IsFinite: true };
             }
@@ -140,13 +155,15 @@ namespace AngouriMath
                 Entity all = Boolean.True;
                 var nodes = antiderivative.Nodes.Where(MayStep).SelectMany(static node => ArgumentOverACut(node)!.Nodes).Distinct().ToList();
                 isReal = nodes.All(node => node is Variable or Number.Real or Sumf or Minusf or Mulf or Divf or Powf(_, Number.Integer) || RealWhereNotNegative(node, x) is not null);
-                foreach (var radicand in nodes.Select(node => RealWhereNotNegative(node, x)).OfType<Entity>().Distinct())
+                foreach (var node in nodes.Select(node => RealWhereNotNegative(node, x)).OfType<Entity>().Distinct())
                 {
-                    // Both sides of a quotient of linear ones keep their signs.
+                    // ln(q) is not negative where q is not below 1.
+                    var radicand = node is Logf(var @base, var q) && @base == MathS.e ? (q - 1).InnerSimplified : node;
+                    // Not negative at both bounds, where both sides of a quotient of linear ones keep their signs.
                     if (radicand is Divf(var over, var under) && under.ContainsNode(x) && !IsAnInfinity(from) && !IsAnInfinity(to)
                         && TreeAnalyzer.TryGetPolyLinear(over, x, out _, out _) && TreeAnalyzer.TryGetPolyLinear(under, x, out _, out _))
                     {
-                        all = BothHold(all, IsNotNegativeAt(radicand, x, from) & new GreaterOrEqualf(over.Substitute(x, from) * over.Substitute(x, to), zero)
+                        all = BothHold(all, IsNotNegativeAt(radicand, x, from) & IsNotNegativeAt(radicand, x, to) & new GreaterOrEqualf(over.Substitute(x, from) * over.Substitute(x, to), zero)
                             & new Greaterf(under.Substitute(x, from) * under.Substitute(x, to), zero));
                         continue;
                     }
