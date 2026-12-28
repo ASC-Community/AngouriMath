@@ -324,8 +324,25 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("1 / (x^2 + a x + b)", "t", "+oo", "a = 4, b = 4, t = 7", 0.11111111111111111111)]
         [InlineData("x / (x^4 + a x^2 + b)", "t", "+oo", "a = 8, b = 16, t = 2/3", 0.1125)]
         [InlineData("e^x / (e^(2x) + a e^x + b)", "-oo", "+oo", "a = 11/5, b = 24/25", 0.98082925301172623686)]
+        // The antiderivative steps at 0, between the bounds.
+        [InlineData("sgn(x) / (x^2 + a x + b)", "t", "+oo", "a = 6, b = 8, t = -3/2", -0.11157177565710488)]
+        [InlineData("sgn(x) x / (x^2 + a)^(3/2)", "t", "+oo", "a = 1, t = -1", 1.2928932188134525)]
+        // One value of a letter, at which a case has no limit in the letter, withdraws none of the others.
+        [InlineData("1 / (x^2 (a^2 x^2 + 1))", "1", "+oo", "a = -2", 0.07270478199838777)]
+        [InlineData("1 / (x^2 (a x^2 + b))", "1", "+oo", "a = 25/7, b = 19/5", 0.05883062273774941)]
+        [InlineData("1 / ((a x + b) x^(3/2))", "1", "+oo", "a = 2, b = 6", 0.13180007064064247)]
+        [InlineData("1 / ((a x + b) x^(3/2))", "1", "+oo", "a = 0, b = 1", 2.0)]
+        [InlineData("a / (1 + a^2 x^2)", "1/2", "+oo", "a = -2", -0.7853981633974483)]
+        [InlineData("1 / (x^2 + a)^2", "t", "+oo", "a = 0, t = 1", 0.3333333333333333)]
+        [InlineData("1 / (x^2 + a)^2", "t", "+oo", "a = 1, t = 0", 0.7853981633974483)]
         public void Issue3244_ACaseHasItsLimitAtAnInfiniteBound(string integrand, string from, string to, string at, double? expected)
             => HasTheValueAt(at, expected, Integral(integrand, from, to));
+
+        // The case c < 0 has no limit that is found, and no case is right as it is written: the integral was unevaluated, and is not NaN.
+        // https://github.com/asc-community/AngouriMath/issues/3244
+        [Fact]
+        public void Issue3244_ACaseWithoutALimitMakesNoNewAnswer()
+            => Assert.False(Integral("1 / (x sqrt(a x^2 + b x + c))", "1", "+oo").Substitute("a", -1).Substitute("b", -7).Substitute("c", -7).Evaled.IsNaN);
 
         private static void HasTheValueAt(string at, double? expected, Entity integral)
         {

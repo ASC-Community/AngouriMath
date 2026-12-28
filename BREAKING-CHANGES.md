@@ -40,6 +40,37 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.7 — since 2.11.6
+
+### An integral with letters up to an infinite bound has a value in more of its cases
+
+**Silent.** The bound was written into each case of the antiderivative as it is. A case where that is `+oo/+oo` had no value, although
+the integral has one. Now the case has the limit there, where one is found and agrees with the integral at numbers.
+
+| Input | At | Was (2.11.6) | Now |
+|---|---|---|---|
+| `integral(1/(a*x^2+b*x+c), x, 1, +oo)` | `a = 1`, `b = 3`, `c = 2` | `NaN` | `ln(3/2)` |
+| `integral(1/(a*x^2+b*x+c), x, 1, +oo)`, simplified | `a = 1`, `b = 2`, `c = 1` | `NaN` | `1/2` |
+| `integral(x/(x^4+a*x^2+b), x, 0, +oo)` | `a = 3`, `b = 2` | `NaN` | `ln(2)/2` |
+| `integral(1/((x+a)*sqrt(x+b)), x, 0, +oo)` | `a = 1`, `b = 2` | unevaluated | `1.76274…` |
+| `integral(1/(a*x^2+b*x+c)^2, x, 1, +oo)` | `a = 1`, `b = 1`, `c = 1` | `NaN` | `0.06973…` |
+| `integral(1/((a*x+b)*x^(3/2)), x, 1, +oo)` | `a = 0`, `b = 1` | `NaN` | `2` |
+| `integral(sgn(x)/(x^2+a*x+b), x, t, +oo)` | `a = 6`, `b = 8`, `t = -3/2` | `NaN` | `-0.11157…` |
+
+Where no limit is found, a case that is right as it is written stays, and the case without a value stays `NaN` beside it, also where the
+integral is finite. Where no case is right as it is written, the integral is unevaluated now, and was `NaN`. Three integrals lost a value
+that was right at `b = a^2/4` or `b = 0` alone. With the numbers put in, each has its value.
+
+| Input | At | Was (2.11.6) | Now |
+|---|---|---|---|
+| `integral(1/(x*(x^2+a*x+b)), x, 1, +oo)` | any | `NaN` | unevaluated |
+| `integral(ln(x^2+a*x+b)/x^2, x, 1/2, +oo)` | any | `NaN` | unevaluated |
+| `integral(x^2/(x^2+a*x+b)^2, x, -oo, 0)` | `a = -2`, `b = 1` | `1/3` | unevaluated |
+| `integral(1/(x^2+a*x+b)^3, x, -oo, -1)` | `a = -2`, `b = 1` | `1/160` | unevaluated |
+| `integral(sgn(x)/(x^2+a*x+b), x, t, +oo)` | `a = -1`, `b = 0`, `t = 2` | `ln(2)` | `NaN` |
+
+[#3244](https://github.com/asc-community/AngouriMath/issues/3244)
+
 ## 2.11.6 — since 2.11.5
 
 ### A definite integral with letters has no value across a pole in the case of an equation between them
@@ -96,34 +127,16 @@ there are none. One can still be missed, as in 2.11.5:
   for `a = 3`;
 - where the base of `a^x` is negative: that of `1/(a^x + b)` over `[0, 2]` is `0.32689… + 0.93478…i` for `a = -1/3`, `b = 1/3`.
 
-Some integrals that 2.11.5 answered are unevaluated now, as the pole cannot be kept out by a condition. With the numbers put in,
-they have their values.
+Some integrals that 2.11.5 answered are unevaluated now, as the pole cannot be kept out by a condition, or a case has no value
+where the integral has one. With the numbers put in, they have their values.
 
 | Input | At | Was (2.11.5) | Now |
 |---|---|---|---|
 | `integral(sin(x)/(cos(x)^2+c-30), x, 0, t)` | `c = 31`, `t = 1` | `0.29003…` | unevaluated |
 | `integral(1/(x^a+x), x, a, b)` | `a = 1/2`, `b = 2` | `0.69314…` | unevaluated |
+| `integral(1/((x+a)*sqrt(x+b)), x, 0, +oo)` | `a = 1`, `b = 2` | no value | unevaluated; it is `1.76274…` |
 
 [#3243](https://github.com/asc-community/AngouriMath/issues/3243)
-
-### An integral with letters up to an infinite bound has a value in each case where it converges
-
-**Silent.** The bound was written into each case of the antiderivative as it is. A case where that is `+oo/+oo` had no value,
-although the integral has one. The case has its limit at the bound now. Where the limit is not found, the integral stays unevaluated,
-and has its value when the numbers are put in.
-
-| Input | At | Was (2.11.5) | Now |
-|---|---|---|---|
-| `integral(1/(a*x^2+b*x+c), x, 1, +oo)` | `a = 1`, `b = 3`, `c = 2` | `NaN` | `ln(3/2)` |
-| `integral(1/(a*x^2+b*x+c), x, 1, +oo)`, simplified | `a = 1`, `b = 2`, `c = 1` | `NaN` | `1/2` |
-| `integral(1/(x^2+a*x+b), x, -oo, -1)`, simplified | `a = -2`, `b = 1` | `NaN` | `1/2` |
-| `integral(1/(a*x^2+3*x+2), x, 1, +oo)` | `a = 1` | `NaN` | `ln(3/2)` |
-| `integral(x/(x^4+a*x^2+b), x, 0, +oo)` | `a = 3`, `b = 2` | `NaN` | `ln(2)/2` |
-| `integral(1/((x+a)*sqrt(x+b)), x, 0, +oo)` | `a = 1`, `b = 2` | `NaN` | `1.76274…` |
-| `integral(1/(a*x^2+b*x+c)^2, x, 1, +oo)` | any | in cases, `NaN` for `4 a c < b^2` | unevaluated |
-| `integral(1/(a*x^2+b)^2, x, 1, +oo)` | `a = 1`, `b = 0` | `1/3` | unevaluated |
-
-[#3244](https://github.com/asc-community/AngouriMath/issues/3244)
 
 ## 2.11.5 — since 2.11.4
 
