@@ -303,6 +303,65 @@ namespace AngouriMath.Tests.Calculus
             IsNear(expected, integral.InnerSimplified);
         }
 
+        // Each case is taken to its limit at an infinite bound where the bound written into it is +oo/+oo, which was the case's
+        // value although the integral has one. https://github.com/asc-community/AngouriMath/issues/3244
+        [Theory]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = 3, c = 2", 0.405465108108164382)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = 2, c = 1", 0.5)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = 1, c = 1", 0.604599788078072616)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = -4, c = 3", null)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 1, b = -4, c = 4", null)]
+        [InlineData("1 / (a x^2 + b x + c)", "1", "+oo", "a = 0, b = 1, c = 1", null)]
+        [InlineData("1 / (x^2 + a x + b)", "1", "+oo", "a = 3, b = 2", 0.405465108108164382)]
+        [InlineData("1 / (x^2 + a x + b)", "-oo", "-1", "a = -3, b = 2", 0.405465108108164382)]
+        [InlineData("1 / (x^2 + a x + b)", "-oo", "-1", "a = -2, b = 1", 0.5)]
+        [InlineData("1 / (a x^2 + 3 x + 2)", "1", "+oo", "a = 1", 0.405465108108164382)]
+        [InlineData("1 / (x^2 + a x + b)", "-oo", "+oo", "a = 3, b = 2", null)]
+        [InlineData("1 / ((x + a) sqrt(x + b))", "0", "+oo", "a = 1, b = 2", 1.76274717403908605)]
+        [InlineData("1 / ((x + a) sqrt(x + b))", "0", "+oo", "a = 5, b = 1", 1.10714871779409050)]
+        [InlineData("1 / (a x^2 + b x + c)", "-oo", "0", "a = 3, b = -15, c = 12", 0.15403270679109895765)]
+        [InlineData("1 / (x^2 + 4 x + a)", "-oo", "t", "a = 3, t = -11", 0.11157177565710487788)]
+        [InlineData("1 / (x^2 + a x + b)", "t", "+oo", "a = 4, b = 4, t = 7", 0.11111111111111111111)]
+        [InlineData("x / (x^4 + a x^2 + b)", "t", "+oo", "a = 8, b = 16, t = 2/3", 0.1125)]
+        [InlineData("e^x / (e^(2x) + a e^x + b)", "-oo", "+oo", "a = 11/5, b = 24/25", 0.98082925301172623686)]
+        // The antiderivative steps at 0, between the bounds.
+        [InlineData("sgn(x) / (x^2 + a x + b)", "t", "+oo", "a = 6, b = 8, t = -3/2", -0.11157177565710488)]
+        [InlineData("sgn(x) x / (x^2 + a)^(3/2)", "t", "+oo", "a = 1, t = -1", 1.2928932188134525)]
+        // One value of a letter, at which a case has no limit in the letter, withdraws none of the others.
+        [InlineData("1 / (x^2 (a^2 x^2 + 1))", "1", "+oo", "a = -2", 0.07270478199838777)]
+        [InlineData("1 / (x^2 (a x^2 + b))", "1", "+oo", "a = 25/7, b = 19/5", 0.05883062273774941)]
+        [InlineData("1 / ((a x + b) x^(3/2))", "1", "+oo", "a = 2, b = 6", 0.13180007064064247)]
+        [InlineData("1 / ((a x + b) x^(3/2))", "1", "+oo", "a = 0, b = 1", 2.0)]
+        [InlineData("a / (1 + a^2 x^2)", "1/2", "+oo", "a = -2", -0.7853981633974483)]
+        [InlineData("1 / (x^2 + a)^2", "t", "+oo", "a = 0, t = 1", 0.3333333333333333)]
+        [InlineData("1 / (x^2 + a)^2", "t", "+oo", "a = 1, t = 0", 0.7853981633974483)]
+        public void Issue3244_ACaseHasItsLimitAtAnInfiniteBound(string integrand, string from, string to, string at, double? expected)
+            => HasTheValueAt(at, expected, Integral(integrand, from, to));
+
+        // At a^2 = b^2 the jump of the antiderivative at x = 0 is a pole, and for that alone it was not counted: with t = 0 the first was -0.1003.
+        // https://github.com/asc-community/AngouriMath/issues/3244
+        [Theory]
+        [InlineData("sgn(x) / ((x + a)^2 - b^2)", "t", "7", "a = 3, b = 1, t = 0", 0.246238242548897059)]
+        [InlineData("sgn(x) / ((x + a)^2 - b^2)", "t", "7", "a = 3, b = 1, t = -1", 0.0435056884948148780)]
+        [InlineData("sgn(x) / ((x + a)^2 - b^2)", "t", "7", "a = 3, b = 1, t = 1", 0.155077464151919745)]
+        [InlineData("sgn(x) / ((x + a)^2 - b^2)", "t", "+oo", "a = 3, b = 1, t = 0", 0.346573590279972655)]
+        [InlineData("sgn(x) / ((x + a)^2 - b^2)", "-oo", "t", "a = -4, b = 1, t = 0", -0.255412811882995342)]
+        [InlineData("sqrt((x - a)^2) / ((x - a)^2 + b)^2", "-oo", "t", "a = 1, b = 2, t = 3", 0.416666666666666667)]
+        public void Issue3244_AJumpThatIsAPoleAtOneValueIsCounted(string integrand, string from, string to, string at, double expected)
+            => HasTheValueAt(at, expected, Integral(integrand, from, to));
+
+        // The case c < 0 has no limit that is found, and no case is right as it is written: the integral was unevaluated, and is not NaN.
+        // https://github.com/asc-community/AngouriMath/issues/3244
+        [Fact]
+        public void Issue3244_ACaseWithoutALimitMakesNoNewAnswer()
+            => Assert.False(Integral("1 / (x sqrt(a x^2 + b x + c))", "1", "+oo").Substitute("a", -1).Substitute("b", -7).Substitute("c", -7).Evaled.IsNaN);
+
+        // ln(+oo) - ln(+oo) at every value of the letters, where the integral is finite, is no answer: it was NaN.
+        // https://github.com/asc-community/AngouriMath/issues/3244
+        [Fact]
+        public void Issue3244_AnAnswerThatIsUndefinedThroughoutIsNone()
+            => Assert.Contains(Integral("sgn(x - 1) / ((x + a)^2 * (x + b))", "t", "+oo").Nodes, node => node is Integralf);
+
         private static void HasTheValueAt(string at, double? expected, Entity integral)
         {
             Assert.DoesNotContain(integral.Nodes, node => node is Integralf);

@@ -40,6 +40,50 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.7 — since 2.11.6
+
+### An integral with letters up to an infinite bound has a value in more of its cases
+
+**Silent.** The bound was written into each case of the antiderivative as it is. A case where that is `+oo/+oo` had no value, although
+the integral has one. Now the case has the limit there, where one is found and agrees with the integral at numbers.
+
+| Input | At | Was (2.11.6) | Now |
+|---|---|---|---|
+| `integral(1/(a*x^2+b*x+c), x, 1, +oo)` | `a = 1`, `b = 3`, `c = 2` | `NaN` | `ln(3/2)` |
+| `integral(1/(a*x^2+b*x+c), x, 1, +oo)`, simplified | `a = 1`, `b = 2`, `c = 1` | `NaN` | `1/2` |
+| `integral(x/(x^4+a*x^2+b), x, 0, +oo)` | `a = 3`, `b = 2` | `NaN` | `ln(2)/2` |
+| `integral(1/((x+a)*sqrt(x+b)), x, 0, +oo)` | `a = 1`, `b = 2` | unevaluated | `1.76274…` |
+| `integral(1/(a*x^2+b*x+c)^2, x, 1, +oo)` | `a = 1`, `b = 1`, `c = 1` | `NaN` | `0.06973…` |
+| `integral(1/((a*x+b)*x^(3/2)), x, 1, +oo)` | `a = 0`, `b = 1` | `NaN` | `2` |
+| `integral(sgn(x)/(x^2+a*x+b), x, t, +oo)` | `a = 6`, `b = 8`, `t = -3/2` | `NaN` | `-0.11157…` |
+
+Where no limit is found, a case that is right as it is written stays, and the case without a value stays `NaN` beside it, also where the
+integral is finite. Where no case is right as it is written, the integral is unevaluated now, and was `NaN`. A few integrals lost a value
+that was right at one value of a letter alone, as at `b = a^2/4`, `b = 0` or `a = 0`. With the numbers put in, those below have their value.
+
+| Input | At | Was (2.11.6) | Now |
+|---|---|---|---|
+| `integral(1/(x*(x^2+a*x+b)), x, 1, +oo)` | any | `NaN` | unevaluated |
+| `integral(ln(x^2+a*x+b)/x^2, x, 1/2, +oo)` | any | `NaN` | unevaluated |
+| `integral(x^2/(x^2+a*x+b)^2, x, -oo, 0)` | `a = -2`, `b = 1` | `1/3` | unevaluated |
+| `integral(1/(x^2+a*x+b)^3, x, -oo, -1)` | `a = -2`, `b = 1` | `1/160` | unevaluated |
+| `integral(sgn(x)/(x^2+a*x+b), x, t, +oo)` | `a = -1`, `b = 0`, `t = 2` | `ln(2)` | `NaN` |
+| `integral(sgn(x)/(x+a)^2, x, -oo, t)` | `a = 0`, `t = -5` | `-1/5` | `NaN` |
+
+[#3244](https://github.com/asc-community/AngouriMath/issues/3244)
+
+### An integral of `sgn(x)` over a quadratic with letters is right with a letter as a bound at the jump
+
+**Silent.** At `x = 0` the antiderivative jumps, and where `a^2 = b^2` it has a pole there. For that one case the jump was not counted at
+other values of `a` and `b` either.
+
+| Input | At | Was (2.11.6) | Now |
+|---|---|---|---|
+| `integral(sgn(x)/((x+a)^2-b^2), x, t, 7)` | `a = 3`, `b = 1`, `t = 0` | `-0.10033…` | `0.24623…` |
+| `integral(sgn(x)/((x+a)^2-b^2), x, t, 7)` | `a = 3`, `b = 1`, `t = -1` | `NaN` | `0.04350…` |
+
+[#3244](https://github.com/asc-community/AngouriMath/issues/3244)
+
 ## 2.11.6 — since 2.11.5
 
 ### A definite integral with letters has no value across a pole in the case of an equation between them
