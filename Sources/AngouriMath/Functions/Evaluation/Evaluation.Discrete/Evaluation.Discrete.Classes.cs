@@ -81,8 +81,16 @@ namespace AngouriMath
             => operand.Evaled is Number && !operand.Evaled.IsNaN;
 
         /// <summary>
+        /// The most nodes in a condition <see cref="WithTheConditionsOfTheSides"/> writes. It has a copy of a side in it, so
+        /// one written at each level of a nested statement doubles with each: the condition of the derivative of
+        /// <c>x arcosh(ln(x)^2)</c> did not end. A longer one is left as both sides' conditions together, which
+        /// asks for more than is needed and is never longer than the two.
+        /// </summary>
+        private const int MostNodesInAConditionOfTheSides = 60;
+
+        /// <summary>
         /// The <c>or</c> of the two, or the <c>and</c>, with the conditions of its sides put on the whole, or
-        /// <see langword="null"/> where no side has one.
+        /// <see langword="null"/> where no side has one, or where the condition would be too long.
         /// </summary>
         /// <remarks>
         /// One side can settle it whatever the other is, and then the condition of the other is not needed:
@@ -102,6 +110,8 @@ namespace AngouriMath
                 : firstCondition == Boolean.True ? NeededBeside(first, secondCondition)
                 : secondCondition == Boolean.True ? NeededBeside(second, firstCondition)
                 : firstCondition & secondCondition | firstCondition & Settling(first) | secondCondition & Settling(second);
+            if (firstCondition != secondCondition && needed.Complexity > MostNodesInAConditionOfTheSides)
+                return null;
             var joined = (isOr ? first | second : first & second).InnerSimplified(isExact);
             return joined.Provided(needed).InnerSimplified(isExact);
 

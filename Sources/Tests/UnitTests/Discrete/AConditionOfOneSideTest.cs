@@ -58,5 +58,21 @@ namespace AngouriMath.Tests.Discrete
             var actual = Assert.IsAssignableFrom<Entity.Number.Complex>(derivative.Simplify().Substitute("x", "1 + i").Evaled);
             Assert.True((expected - actual).Abs() < 1e-50);
         }
+
+        /// <summary>
+        /// The condition put on the whole has a copy of a side in it, so written at each level of a nested statement
+        /// it doubled with each. At 24 levels it has to stay in proportion to the statement.
+        /// </summary>
+        [Fact]
+        public void TheConditionOfANestedStatementDoesNotDouble()
+        {
+            Entity statement = "x > 0 provided y > 0";
+            for (var level = 0; level < 24; level++)
+            {
+                Entity next = $"x_{level} > {level} provided z_{level} > {level}";
+                statement = (level % 2 == 0 ? statement | next : statement & next).InnerSimplified;
+            }
+            Assert.InRange(statement.Complexity, 1, 5000);
+        }
     }
 }
