@@ -91,6 +91,25 @@ namespace AngouriMath.Tests.Algebra
         public void Issue2908_ARowRealAtSomeValuesOfASymbolIsTheRowThere(string first, string second, string a, string b, int points)
             => AssertRealPoints(first, second, "x", "y", a, b, points);
 
+        /// <summary>
+        /// An entry through a product, a quotient or two roots is provided where it is real, as a root of one equation is:
+        /// <c>b sqrt(a)</c>, <c>1 / sqrt(a)</c> and <c>sqrt(a) + sqrt(b)</c> had no condition.
+        /// </summary>
+        [Theory]
+        [InlineData("x - b * sqrt(a)", "y - 1", "4", "3", 1)]
+        [InlineData("x - b * sqrt(a)", "y - 1", "-4", "3", 0)]
+        [InlineData("x - b * sqrt(a)", "y - 1", "-4", "0", 1)]
+        [InlineData("x - 1 / sqrt(a)", "y - 1", "4", "0", 1)]
+        [InlineData("x - 1 / sqrt(a)", "y - 1", "-4", "0", 0)]
+        [InlineData("x - sqrt(a) - sqrt(b)", "y - 1", "4", "9", 1)]
+        [InlineData("x - sqrt(a) - sqrt(b)", "y - 1", "4", "-9", 0)]
+        [InlineData("x^3 - sin(a)^2", "x - y - sqrt(a)", "1", "0", 1)]
+        [InlineData("x^3 - sin(a)^2", "x - y - sqrt(a)", "-1", "0", 0)]
+        [InlineData("x^2 + y^2", "x * y - a * b", "1", "2", 0)]
+        [InlineData("x^2 + y^2", "x * y - a * b", "1", "0", 1)]
+        public void Issue2908_ARowThroughAProductOrTwoRootsIsProvidedWhereItIsReal(string first, string second, string a, string b, int points)
+            => AssertRealPoints(first, second, "x", "y", a, b, points);
+
         /// <summary><c>1/a</c> has no value at the one <c>a</c> where <c>x^2 + a^2 = 0</c> has a real root.</summary>
         [Fact]
         public void Issue2908_ARowWithNoValueWhereItIsRealIsNoRow()

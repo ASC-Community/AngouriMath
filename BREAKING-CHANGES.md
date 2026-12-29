@@ -53,6 +53,8 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 | `x^2 + y^2`, `x - a^2 + 4` | `[a^2 - 4, ±i (a^2 - 4)]` | `[0, 0] provided a = 2`, `[0, 0] provided a = -2` |
 | `x^2 + (y - b)^2`, `x - a` | `[a, b - i a]`, `[a, b + i a]` | `[a, b provided a = 0]` |
 | `x^2 + a^2`, `y - 1/a` | `[-i a, 1/a]`, `[i a, 1/a]` | none |
+| `x - b sqrt(a)`, `y - 1` | `[b sqrt(a), 1]` | `[b sqrt(a) provided a >= 0 or b = 0, 1]` |
+| `x - sqrt(a) - sqrt(b)`, `y - 1` | `[sqrt(a) + sqrt(b), 1]` | the same, provided `Im(sqrt(a)) + Im(sqrt(b)) = 0` |
 
 [#2908](https://github.com/asc-community/AngouriMath/issues/2908)
 
