@@ -329,6 +329,15 @@ namespace AngouriMath.Functions.Algebra
                 if (!rows.Any(other => other.SequenceEqual(member)))
                     rows.Add(member);
             }
+            // A row with an entry real at some values of a symbol only is the row at those values: x^2 + y^2 = 0, x = a
+            // is (0, 0) provided a = 0, and was [a, i a] and [a, -i a].
+            for (var index = rows.Count - 1; index >= 0; index--)
+                if (SolutionParameters.RowsWhereTheyCanBeReal(rows[index], symbols) is { } there)
+                {
+                    unchanged = false;
+                    rows.RemoveAt(index);
+                    rows.InsertRange(index, there.Where(one => !rows.Any(other => other.SequenceEqual(one))).ToList());
+                }
             for (var index = rows.Count - 1; index >= 0; index--)
                 switch (WhereReal(rows[index], symbols))
                 {
