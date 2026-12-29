@@ -120,6 +120,14 @@ namespace AngouriMath.Functions
                     // in through the sum-aware entry point costs nothing when the result is
                     // not a sum, since that is where it sends anything else anyway.
                     // https://github.com/asc-community/AngouriMath/issues/817
+                    // It has a condition, and one term with it is enough for the sum.
+                    if (expr is Providedf(var terms, var condition))
+                    {
+                        if (GatherLinearChildrenOverSumAndExpand(terms, conditionForUniqueTerms) is not { Count: > 0 } expanded)
+                            return null;
+                        expanded[0] = expanded[0].Provided(condition);
+                        return expanded;
+                    }
                     if (!(expr is Divf(var dividend, var divisor)))
                         return GatherLinearChildrenOverSumAndExpand(expr, conditionForUniqueTerms);
                     // A quotient by a matrix is a product with its inverse, on the right, and is kept whole as a

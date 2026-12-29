@@ -24,11 +24,19 @@ namespace AngouriMath.Functions
         /// <a href="https://github.com/asc-community/AngouriMath/issues/825">#825</a>.
         /// </para>
         /// <para>Internal so that the data form of this set calls it rather than repeating it.</para>
+        /// <para>
+        /// The product has a value where a factorial has none, so it is given where the smaller of the two has one:
+        /// <c>x! / (x - 1)!</c> is not 0 at 0. Where that has a value the larger has one too.
+        /// https://github.com/asc-community/AngouriMath/issues/3185
+        /// </para>
         /// </remarks>
         internal static Entity CancelFactorials(Entity whole, Entity x, Entity x2, Number num, Number den)
         {
             static Entity Add(Entity a, Number b) =>
                 b is Integer(0) ? a : a + b;
+            // x in ZZ implies x >= 1 for (x - 1)!, which is shorter than x - 1 in ZZ implies x - 1 >= 0.
+            static Entity HasAFactorial(Entity a, Number b) =>
+                b is Integer ? a.In(MathS.Sets.Z).Implies(a >= (-b).InnerSimplified) : new Factorialf(a + b).DomainCondition;
             if (x == x2
                 && num - den is Integer { EInteger: var diff }
                 && !diff.IsZero && diff.Abs() < 20) // We don't want to expand (x+100)!/x!
@@ -37,7 +45,7 @@ namespace AngouriMath.Functions
                     var expr = Add(x, den + 1);
                     for (var i = 2; i <= diff; i++)
                         expr *= Add(x, den + i);
-                    return expr;
+                    return expr.Provided(HasAFactorial(x, den));
                 }
                 else // e.g. x!/(x+3)! = 1/(x+1)/(x+2)/(x+3)
                 {
@@ -45,7 +53,7 @@ namespace AngouriMath.Functions
                     var expr = 1 / Add(x, num + 1);
                     for (var i = 2; i <= diff; i++)
                         expr /= Add(x, num + i);
-                    return expr;
+                    return expr.Provided(HasAFactorial(x, num));
                 }
             return whole;
         }
@@ -177,8 +185,13 @@ namespace AngouriMath.Functions
         /// <paramref name="whole"/> where it is not. A static method for the same reason
         /// <see cref="CancelFactorials"/> is one.
         /// </summary>
-        /// <remarks>Internal so that the data form of this set calls it rather than repeating it.</remarks>
+        /// <remarks>
+        /// Internal so that the data form of this set calls it rather than repeating it.
+        /// <para/>
+        /// <c>x (x - 1)!</c> has no value at 0, where <c>x!</c> is 1. At the other whole numbers below 0 neither has one.
+        /// https://github.com/asc-community/AngouriMath/issues/3185
+        /// </remarks>
         internal static Entity GatherFactorial(Entity whole, Entity x, Entity x2, Number factConst, Number @const) =>
-            x == x2 && factConst + 1 == @const ? new Factorialf(x + @const) : whole;
+            x == x2 && factConst + 1 == @const ? new Factorialf(x + @const).Provided(!(x + @const).Equalizes(0)) : whole;
     }
 }
