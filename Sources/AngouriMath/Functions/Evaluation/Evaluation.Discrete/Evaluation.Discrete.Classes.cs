@@ -115,8 +115,8 @@ namespace AngouriMath
                 if (isOr)
                     return condition | side;
                 var established = Andf.LinearChildren(side).ToList();
-                // What the side asks for as well has only to have a value, and where the side is nothing more, it has none without.
-                var rest = Andf.LinearChildren(condition).Select(conjunct => established.Contains(conjunct) ? conjunct.DomainCondition : conjunct)
+                // A comparison the side makes as well has only to have a value, and where the side is nothing more, it has none without.
+                var rest = Andf.LinearChildren(condition).Select(conjunct => !established.Contains(conjunct) ? conjunct : conjunct is ComparisonSign ? conjunct.DomainCondition : Boolean.True)
                     .Where(static conjunct => conjunct != Boolean.True).ToList();
                 if (rest.Count == 0)
                     return Boolean.True;
