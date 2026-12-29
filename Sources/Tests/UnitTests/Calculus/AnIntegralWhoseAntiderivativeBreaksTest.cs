@@ -562,6 +562,20 @@ namespace AngouriMath.Tests.Calculus
         public void Issue3251_APoleOfAnArctangentBetweenBoundsThatAreLetters(string integrand, string from, string to, string at, double? re, double? im)
             => HasTheComplexValueAt(integrand, from, to, at, re, im);
 
+        // A power is continuous at 0 where its exponent is positive, and has its value at a bound that is 0.
+        // https://github.com/asc-community/AngouriMath/issues/3255
+        [Theory]
+        [InlineData("x^n", "s", "t", "n = 2, s = 0, t = 1", 1d / 3, 0d)]
+        [InlineData("x^n", "s", "t", "n = 2, s = 1, t = 0", -1d / 3, 0d)]
+        [InlineData("x^n", "s", "t", "n = 1/2, s = 0, t = 4", 16d / 3, 0d)]
+        [InlineData("x^n", "1", "t", "n = -1/2, t = 0", -2d, 0d)]
+        [InlineData("(x + c)^n", "s", "t", "c = -1, n = 2, s = 1, t = 3", 8d / 3, 0d)]
+        [InlineData("(c x + 1)^n", "s", "t", "c = -1, n = 2, s = 0, t = 1", 1d / 3, 0d)]
+        [InlineData("x^n", "1", "t", "n = -2, t = 0", null, null)]
+        [InlineData("x^n", "s", "t", "n = -2, s = -1, t = 1", null, null)]
+        public void Issue3255_APowerHasItsValueWhereABoundIsZero(string integrand, string from, string to, string at, double? re, double? im)
+            => HasTheComplexValueAt(integrand, from, to, at, re, im);
+
         // Left unevaluated, it has its value once the letter is a number. https://github.com/asc-community/AngouriMath/issues/3247
         [Fact]
         public void Issue3247_AStepBetweenNumbersLeavesTheIntegral()
