@@ -100,6 +100,20 @@ equality of two sets has been.
 
 [#3131](https://github.com/asc-community/AngouriMath/issues/3131)
 
+### The logarithm of a very large or very small complex number is finite
+
+**Silent.** The logarithm of a number that is not a positive real was taken from the squares of its two parts, which leave the exponent range
+where the number is past `10^50000` or below `10^-50000`. Powers with a fraction as their exponent had the same fault.
+
+| Input, evaluated | Was (2.11.8) | Now |
+|---|---|---|
+| `ln(-10^50010)` | `+oo + 3.14…i` | `115152.28… + 3.14…i` |
+| `ln(-10^(-70000))` | `-oo + 3.14…i` | `-161180.95… + 3.14…i` |
+| `ln(1 - e^230258)` | `+oo + 3.14…i` | `230258 + 3.14…i` |
+| `(10^70002 * i)^(1/3) / 10^23334` | `NaN` | `0.866… + 1/2 i` |
+
+[#3261](https://github.com/asc-community/AngouriMath/issues/3261)
+
 ---
 
 ## 2.11.8 — since 2.11.7

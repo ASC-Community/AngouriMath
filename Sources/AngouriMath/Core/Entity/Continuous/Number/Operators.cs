@@ -983,7 +983,15 @@ namespace AngouriMath
                     (a, b) = (b, a);
                 var work = InternalAMExtensions.WithGuardDigits(context, 8);
                 if (a.CompareTo(quarter) < 0 || a.CompareTo(four) > 0)
-                    return a.Add(b, work).NaturalLogarithm(work).Divide(2, context);
+                {
+                    // The squares leave the exponents where the parts are half way there: ln(-10^50010) was +oo + pi i. The
+                    // point is moved first, by a whole number of places of the parts. https://github.com/asc-community/AngouriMath/issues/3261
+                    var places = (a.Exponent + a.UnsignedMantissa.GetDigitCountAsEInteger()) / 2;
+                    if (a.IsZero || !context.HasExponentRange || (places.Abs() + 1) * 2 < EInteger.Min(context.EMax, -context.EMin))
+                        return a.Add(b, work).NaturalLogarithm(work).Divide(2, context);
+                    var moved = a.ScaleByPowerOfTen(-places * 2).Add(b.ScaleByPowerOfTen(-places * 2), work).NaturalLogarithm(work).Divide(2, work);
+                    return EDecimal.FromInt32(10).NaturalLogarithm(work).Multiply(EDecimal.FromEInteger(places), work).Add(moved, context);
+                }
                 // Rounded once, from the exact terms, to twenty digits more than asked for.
                 var d = a.Subtract(EDecimal.One).Add(b, InternalAMExtensions.Wider(context, precision + 20));
                 if (d.IsZero)
