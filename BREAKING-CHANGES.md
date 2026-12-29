@@ -55,6 +55,65 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 [#3146](https://github.com/asc-community/AngouriMath/issues/3146)
 
+### A statement or its negation, and a statement that implies itself, are true only where the statement has a value
+
+**Silent.** `s or not s` and `s implies s` were `True` for each equality `s`, also where a side of it has no value. The answer now has that
+condition, as `s xor s` has had. The condition is the library's for the function, which leaves out `z = 0` for `ln(z)` and `z = i` for
+`arctan(z)`: evaluated there, these are infinite, and `ln(z) = 1 or not ln(z) = 1` was `True` at `z = 0`, and has no value now.
+
+| Input, simplified | Was (2.11.8) | Now | At | Was | Now |
+|---|---|---|---|---|---|
+| `y/z = 1 or not y/z = 1` | `True` | `True provided not z = 0` | `z = 0` | `True` | `NaN` |
+| `y/z = 1 implies y/z = 1` | `True` | `True provided not z = 0` | `z = 0` | `True` | `NaN` |
+| `x > 0 implies x > 0` | `True` | `True provided x in RR` | `x = i` | `True` | `NaN` |
+| `y = 1 or not y = 1` | `True` | `True` | | | |
+
+[#3259](https://github.com/asc-community/AngouriMath/issues/3259)
+
+### The condition of one side of an `or` or an `and` is asked for only where the other side does not settle it
+
+**Silent.** `a or (b provided p)` is true where `a` is, whether `p` holds or not, and `a and (b provided p)` is false where `a` is. The
+condition was put on the whole, so the simplified statement had no value there. Now it is `p or a`, and `p or not a`. No value becomes
+another value; more of them are kept. The condition can be longer.
+
+| Input, simplified | Was (2.11.8) | Now | At | Was | Now |
+|---|---|---|---|---|---|
+| `not y = 0 or x > 0 and x < 0` | `not y = 0 provided x in RR` | `not y = 0 provided x in RR or not y = 0` | `x = i`, `y = 1` | `NaN` | `True` |
+| `y = 1 and (x > 0 or x <= 0)` | `y = 1 provided x in RR` | `y = 1 provided x in RR or not y = 1` | `x = i`, `y = 0` | `NaN` | `False` |
+| `y = 1 or (true provided x > 0)` | `True provided x > 0` | `True provided x > 0 or y = 1` | `x = -1`, `y = 1` | `NaN` | `True` |
+| `x = 0 or x/x = 1` | `True provided not x = 0` | `True` | `x = 0` | `NaN` | `True` |
+| `derivative(arccotan(sin(x)), x)` | ends in `and sin(x) in RR` | has no such condition | `x = 1 + i` | `NaN` | `-0.0343758… + 0.4580233… i` |
+
+[#3135](https://github.com/asc-community/AngouriMath/issues/3135)
+
+### An equality with a set on one side is one statement
+
+**Silent.** The equality was spread over the members of the set, so a statement became a set of statements. It is left as it is now, as an
+equality of two sets has been.
+
+| Input | Was (2.11.8) | Now |
+|---|---|---|
+| `x = { x }`, solved for `x` | `{ x : { True } }` | `{ x : x = { x } }` |
+| `x + 1 = { x }`, solved for `x` | `{ x : { x + 1 = x } }` | `{ x : x + 1 = { x } }` |
+| `x = { 1, 2 }`, simplified | `{ x = 1, x = 2 }` | `x = { 1, 2 }` |
+| `{ 1, 2 } = 1`, simplified | `BB` | `{ 1, 2 } = 1` |
+
+[#3131](https://github.com/asc-community/AngouriMath/issues/3131)
+
+### The logarithm of a very large or very small complex number is finite
+
+**Silent.** The logarithm of a number that is not a positive real was taken from the squares of its two parts, which leave the exponent range
+where the number is past `10^50000` or below `10^-50000`. Powers with a fraction as their exponent had the same fault.
+
+| Input, evaluated | Was (2.11.8) | Now |
+|---|---|---|
+| `ln(-10^50010)` | `+oo + 3.14…i` | `115152.28… + 3.14…i` |
+| `ln(-10^(-70000))` | `-oo + 3.14…i` | `-161180.95… + 3.14…i` |
+| `ln(1 - e^230258)` | `+oo + 3.14…i` | `230258 + 3.14…i` |
+| `(10^70002 * i)^(1/3) / 10^23334` | `NaN` | `0.866… + 1/2 i` |
+
+[#3261](https://github.com/asc-community/AngouriMath/issues/3261)
+
 ---
 
 ## 2.11.8 — since 2.11.7

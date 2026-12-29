@@ -80,13 +80,69 @@ namespace AngouriMath
         private static bool IsNotATruthValue(Entity operand)
             => operand.Evaled is Number && !operand.Evaled.IsNaN;
 
+        /// <summary>
+        /// The most nodes in a condition <see cref="WithTheConditionsOfTheSides"/> writes. It has a copy of a side in it, so
+        /// one written at each level of a nested statement doubles with each: the condition of the derivative of
+        /// <c>x arcosh(ln(x)^2)</c> did not end. A longer one is left as both sides' conditions together, which
+        /// asks for more than is needed and is never longer than the two.
+        /// </summary>
+        private const int MostNodesInAConditionOfTheSides = 60;
+
+        /// <summary>
+        /// The <c>or</c> of the two, or the <c>and</c>, with the conditions of its sides put on the whole, or
+        /// <see langword="null"/> where no side has one, or where the condition would be too long.
+        /// </summary>
+        /// <remarks>
+        /// One side can settle it whatever the other is, and then the condition of the other is not needed:
+        /// <c>a or (b provided p)</c> is <c>a or b provided p or a</c>, and <c>a and (b provided p)</c> is
+        /// <c>a and b provided p or not a</c>. What <c>a</c> asks for already is left out of <c>p</c> there, but for having a
+        /// value: <c>x &gt; 0 and (b provided x &gt; 0)</c> is <c>x &gt; 0 and b provided x in RR</c>. Where both have a
+        /// condition, one of the two has to hold, as neither side settles it without a value.
+        /// https://github.com/asc-community/AngouriMath/issues/3135
+        /// </remarks>
+        private static Entity? WithTheConditionsOfTheSides(Entity one, Entity other, bool isOr, bool isExact)
+        {
+            var (first, firstCondition) = Apart(one.InnerSimplified(isExact));
+            var (second, secondCondition) = Apart(other.InnerSimplified(isExact));
+            if (firstCondition == Boolean.True && secondCondition == Boolean.True)
+                return null;
+            var needed = firstCondition == secondCondition ? firstCondition
+                : firstCondition == Boolean.True ? NeededBeside(first, secondCondition)
+                : secondCondition == Boolean.True ? NeededBeside(second, firstCondition)
+                : firstCondition & secondCondition | firstCondition & Settling(first) | secondCondition & Settling(second);
+            if (firstCondition != secondCondition && needed.Complexity > MostNodesInAConditionOfTheSides)
+                return null;
+            var joined = (isOr ? first | second : first & second).InnerSimplified(isExact);
+            return joined.Provided(needed).InnerSimplified(isExact);
+
+            static (Entity Value, Entity Condition) Apart(Entity side)
+                => side is Providedf(var value, var condition) ? (value, condition) : (side, Boolean.True);
+
+            Entity Settling(Entity side) => isOr ? side : !side;
+
+            Entity NeededBeside(Entity side, Entity condition)
+            {
+                if (isOr)
+                    return condition | side;
+                var established = Andf.LinearChildren(side).ToList();
+                // A comparison the side makes as well has only to have a value, and where the side is nothing more, it has none without.
+                var rest = Andf.LinearChildren(condition).Select(conjunct => !established.Contains(conjunct) ? conjunct : conjunct is ComparisonSign ? conjunct.DomainCondition : Boolean.True)
+                    .Where(static conjunct => conjunct != Boolean.True).ToList();
+                if (rest.Count == 0)
+                    return Boolean.True;
+                var together = rest.Aggregate(static (left, right) => left & right);
+                return established.All(Andf.LinearChildren(condition).Contains) && rest.TrueForAll(conjunct => established.Any(one => one.DomainCondition == conjunct))
+                    ? together : together | !side;
+            }
+        }
+
         partial record Andf
         {
             // Logical AND is always defined for any inputs
             private protected override Entity IntrinsicCondition => True;
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
-                => ExpandOnTwoArguments(Left, Right,
+                => WithTheConditionsOfTheSides(Left, Right, isOr: false, isExact) ?? ExpandOnTwoArguments(Left, Right,
                     (left, right) => MixesANumberWithATruthValue(left, right) ? null
                         : left == right ? left
                         : (TruthValueOf(left), TruthValueOf(right)) switch
@@ -183,7 +239,7 @@ namespace AngouriMath
             private protected override Entity IntrinsicCondition => True;
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
-                => ExpandOnTwoArguments(Left, Right,
+                => WithTheConditionsOfTheSides(Left, Right, isOr: true, isExact) ?? ExpandOnTwoArguments(Left, Right,
                     (left, right) => MixesANumberWithATruthValue(left, right) ? null
                         : (TruthValueOf(left), TruthValueOf(right)) switch
                     {
@@ -354,8 +410,10 @@ namespace AngouriMath
                     (@this, a, b) => ((Equalsf)@this).New(a, b), isExact,
                     // An equality of two sets is one statement about the two, and stays one when
                     // it is not decided: { 1, x } = { 1, 2 } was { True, False, x = 1, x = 2 },
-                    // the comparison distributed over the members of each side.
-                    propagateSet: !(Left.InnerSimplified(isExact) is Set && Right.InnerSimplified(isExact) is Set));
+                    // the comparison distributed over the members of each side. So does one of a set and
+                    // anything else, which may be a set as well: x = { x } was { True }.
+                    // https://github.com/asc-community/AngouriMath/issues/3131
+                    propagateSet: !(Left.InnerSimplified(isExact) is Set || Right.InnerSimplified(isExact) is Set));
             }
         }
 

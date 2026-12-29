@@ -87,15 +87,30 @@ namespace AngouriMath.Functions
 
         /// The condition under which <paramref name="statement"/> has a truth value at all.
         /// Equality and set membership have one everywhere on the complex plane; an order
-        /// comparison has one only where both of its operands are real.
+        /// comparison has one only where both of its operands are real. None has one where an
+        /// operand has no value: <c>y/z = 1</c> at <c>z = 0</c>. One side of an <c>and</c> or an
+        /// <c>or</c> can settle it without the other.
         /// https://github.com/asc-community/AngouriMath/issues/876
         internal static Entity TruthCondition(Entity statement) => statement switch
         {
-            Equalsf => True,
-            ComparisonSign sign =>
-                BothHold(OrderedCondition(sign.DirectChildren[0]), OrderedCondition(sign.DirectChildren[1])),
-            _ => True
+            Equalsf equality => equality.DomainCondition,
+            ComparisonSign sign => BothHold(HasAnOrder(sign.DirectChildren[0]), HasAnOrder(sign.DirectChildren[1])),
+            Notf(var negated) => TruthCondition(negated),
+            Andf(var left, var right) => OneSettlesOrBothHold(TruthCondition(left), !left, TruthCondition(right), !right),
+            Orf(var left, var right) => OneSettlesOrBothHold(TruthCondition(left), left, TruthCondition(right), right),
+            Impliesf(var left, var right) => OneSettlesOrBothHold(TruthCondition(left), !left, TruthCondition(right), right),
+            _ => statement.DomainCondition
         };
+
+        // `1/z in RR` has no value at z = 0 either, so it asks for both.
+        private static Entity HasAnOrder(Entity side)
+            => OrderedCondition(side) is var ordered && ordered == True ? side.DomainCondition : ordered;
+
+        private static Entity OneSettlesOrBothHold(Entity leftHolds, Entity leftSettles, Entity rightHolds, Entity rightSettles)
+            => leftHolds == True && rightHolds == True ? True
+                : leftHolds == True ? rightHolds | leftSettles
+                : rightHolds == True ? leftHolds | rightSettles
+                : leftHolds & rightHolds | leftHolds & leftSettles | rightHolds & rightSettles;
 
         // `True & c` is an Andf and not True, which would stop Provided from dropping it.
         private static Entity BothHold(Entity left, Entity right)

@@ -40,7 +40,7 @@ namespace AngouriMath.Functions
             Orf(Notf(var any1), var any2) when IsLogic(any1, any2) => any1.Implies(any2),
             Andf(var any1, var any1a) when any1 == any1a && IsLogic(any1) => any1,
             Orf(var any1, var any1a) when any1 == any1a && IsLogic(any1) => any1,
-            Impliesf(var any1, var any1a) when any1 == any1a && IsLogic(any1) => True,
+            Impliesf(var any1, var any1a) when any1 == any1a && IsLogic(any1) => True.Provided(TruthCondition(any1)),
             Xorf(var any1, var any1a) when any1 == any1a && IsLogic(any1) => False.Provided(any1.DomainCondition),
             Notf(Notf(var any1)) when IsLogic(any1) => any1,
 
