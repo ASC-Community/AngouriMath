@@ -624,7 +624,8 @@ namespace AngouriMath.Functions.Algebra
         /// <para>
         /// A node whose argument holds no constant off the line, but leaves the line through a logarithm or a root of
         /// something negative, is read along the range instead, between bounds that are numbers (see
-        /// <see cref="SampledCrossings"/>).
+        /// <see cref="SampledCrossings"/>). With a letter in it, or in a bound, nothing is read and none is listed: that is asked of
+        /// <see cref="WhereNothingStepsAtItsCut"/>.
         /// </para>
         /// </remarks>
         internal static List<(Entity Node, Entity At, Real Value, Entity Unit)>? CutCrossings(Entity antiderivative, Variable x, Real? lower, Real? upper)
