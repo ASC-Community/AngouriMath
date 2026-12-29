@@ -86,6 +86,20 @@ another value; more of them are kept. The condition can be longer.
 
 [#3135](https://github.com/asc-community/AngouriMath/issues/3135)
 
+### An equality with a set on one side is one statement
+
+**Silent.** The equality was spread over the members of the set, so a statement became a set of statements. It is left as it is now, as an
+equality of two sets has been.
+
+| Input | Was (2.11.8) | Now |
+|---|---|---|
+| `x = { x }`, solved for `x` | `{ x : { True } }` | `{ x : x = { x } }` |
+| `x + 1 = { x }`, solved for `x` | `{ x : { x + 1 = x } }` | `{ x : x + 1 = { x } }` |
+| `x = { 1, 2 }`, simplified | `{ x = 1, x = 2 }` | `x = { 1, 2 }` |
+| `{ 1, 2 } = 1`, simplified | `BB` | `{ 1, 2 } = 1` |
+
+[#3131](https://github.com/asc-community/AngouriMath/issues/3131)
+
 ---
 
 ## 2.11.8 — since 2.11.7

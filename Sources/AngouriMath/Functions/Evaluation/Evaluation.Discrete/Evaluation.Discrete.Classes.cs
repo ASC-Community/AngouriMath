@@ -400,8 +400,10 @@ namespace AngouriMath
                     (@this, a, b) => ((Equalsf)@this).New(a, b), isExact,
                     // An equality of two sets is one statement about the two, and stays one when
                     // it is not decided: { 1, x } = { 1, 2 } was { True, False, x = 1, x = 2 },
-                    // the comparison distributed over the members of each side.
-                    propagateSet: !(Left.InnerSimplified(isExact) is Set && Right.InnerSimplified(isExact) is Set));
+                    // the comparison distributed over the members of each side. So does one of a set and
+                    // anything else, which may be a set as well: x = { x } was { True }.
+                    // https://github.com/asc-community/AngouriMath/issues/3131
+                    propagateSet: !(Left.InnerSimplified(isExact) is Set || Right.InnerSimplified(isExact) is Set));
             }
         }
 
