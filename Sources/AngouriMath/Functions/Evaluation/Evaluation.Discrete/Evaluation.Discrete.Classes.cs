@@ -80,13 +80,59 @@ namespace AngouriMath
         private static bool IsNotATruthValue(Entity operand)
             => operand.Evaled is Number && !operand.Evaled.IsNaN;
 
+        /// <summary>
+        /// The <c>or</c> of the two, or the <c>and</c>, with the conditions of its sides put on the whole, or
+        /// <see langword="null"/> where no side has one.
+        /// </summary>
+        /// <remarks>
+        /// One side can settle it whatever the other is, and then the condition of the other is not needed:
+        /// <c>a or (b provided p)</c> is <c>a or b provided p or a</c>, and <c>a and (b provided p)</c> is
+        /// <c>a and b provided p or not a</c>. What <c>a</c> asks for already is left out of <c>p</c> there, but for having a
+        /// value: <c>x &gt; 0 and (b provided x &gt; 0)</c> is <c>x &gt; 0 and b provided x in RR</c>. Where both have a
+        /// condition, one of the two has to hold, as neither side settles it without a value.
+        /// https://github.com/asc-community/AngouriMath/issues/3135
+        /// </remarks>
+        private static Entity? WithTheConditionsOfTheSides(Entity one, Entity other, bool isOr, bool isExact)
+        {
+            var (first, firstCondition) = Apart(one.InnerSimplified(isExact));
+            var (second, secondCondition) = Apart(other.InnerSimplified(isExact));
+            if (firstCondition == Boolean.True && secondCondition == Boolean.True)
+                return null;
+            var needed = firstCondition == secondCondition ? firstCondition
+                : firstCondition == Boolean.True ? NeededBeside(first, secondCondition)
+                : secondCondition == Boolean.True ? NeededBeside(second, firstCondition)
+                : firstCondition & secondCondition | firstCondition & Settling(first) | secondCondition & Settling(second);
+            var joined = (isOr ? first | second : first & second).InnerSimplified(isExact);
+            return joined.Provided(needed).InnerSimplified(isExact);
+
+            static (Entity Value, Entity Condition) Apart(Entity side)
+                => side is Providedf(var value, var condition) ? (value, condition) : (side, Boolean.True);
+
+            Entity Settling(Entity side) => isOr ? side : !side;
+
+            Entity NeededBeside(Entity side, Entity condition)
+            {
+                if (isOr)
+                    return condition | side;
+                var established = Andf.LinearChildren(side).ToList();
+                // What the side asks for as well has only to have a value, and where the side is nothing more, it has none without.
+                var rest = Andf.LinearChildren(condition).Select(conjunct => established.Contains(conjunct) ? conjunct.DomainCondition : conjunct)
+                    .Where(static conjunct => conjunct != Boolean.True).ToList();
+                if (rest.Count == 0)
+                    return Boolean.True;
+                var together = rest.Aggregate(static (left, right) => left & right);
+                return established.All(Andf.LinearChildren(condition).Contains) && rest.TrueForAll(conjunct => established.Any(one => one.DomainCondition == conjunct))
+                    ? together : together | !side;
+            }
+        }
+
         partial record Andf
         {
             // Logical AND is always defined for any inputs
             private protected override Entity IntrinsicCondition => True;
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
-                => ExpandOnTwoArguments(Left, Right,
+                => WithTheConditionsOfTheSides(Left, Right, isOr: false, isExact) ?? ExpandOnTwoArguments(Left, Right,
                     (left, right) => MixesANumberWithATruthValue(left, right) ? null
                         : left == right ? left
                         : (TruthValueOf(left), TruthValueOf(right)) switch
@@ -183,7 +229,7 @@ namespace AngouriMath
             private protected override Entity IntrinsicCondition => True;
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
-                => ExpandOnTwoArguments(Left, Right,
+                => WithTheConditionsOfTheSides(Left, Right, isOr: true, isExact) ?? ExpandOnTwoArguments(Left, Right,
                     (left, right) => MixesANumberWithATruthValue(left, right) ? null
                         : (TruthValueOf(left), TruthValueOf(right)) switch
                     {

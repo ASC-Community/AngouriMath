@@ -70,6 +70,22 @@ condition, as `s xor s` has had. The condition is the library's for the function
 
 [#3259](https://github.com/asc-community/AngouriMath/issues/3259)
 
+### The condition of one side of an `or` or an `and` is asked for only where the other side does not settle it
+
+**Silent.** `a or (b provided p)` is true where `a` is, whether `p` holds or not, and `a and (b provided p)` is false where `a` is. The
+condition was put on the whole, so the simplified statement had no value there. Now it is `p or a`, and `p or not a`. No value becomes
+another value; more of them are kept. The condition can be longer.
+
+| Input, simplified | Was (2.11.8) | Now | At | Was | Now |
+|---|---|---|---|---|---|
+| `not y = 0 or x > 0 and x < 0` | `not y = 0 provided x in RR` | `not y = 0 provided x in RR or not y = 0` | `x = i`, `y = 1` | `NaN` | `True` |
+| `y = 1 and (x > 0 or x <= 0)` | `y = 1 provided x in RR` | `y = 1 provided x in RR or not y = 1` | `x = i`, `y = 0` | `NaN` | `False` |
+| `y = 1 or (true provided x > 0)` | `True provided x > 0` | `True provided x > 0 or y = 1` | `x = -1`, `y = 1` | `NaN` | `True` |
+| `x = 0 or x/x = 1` | `True provided not x = 0` | `True` | `x = 0` | `NaN` | `True` |
+| `derivative(arccotan(sin(x)), x)` | ends in `and sin(x) in RR` | has no such condition | `x = 1 + i` | `NaN` | `-0.0343758… + 0.4580233… i` |
+
+[#3135](https://github.com/asc-community/AngouriMath/issues/3135)
+
 ---
 
 ## 2.11.8 — since 2.11.7
