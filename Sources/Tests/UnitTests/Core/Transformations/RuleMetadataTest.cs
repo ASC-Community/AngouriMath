@@ -89,8 +89,8 @@ namespace AngouriMath.Tests.Core.Transformations
         {
             var rules = MatchedRules.All.SelectMany(set => set.Rules).ToList();
             Assert.Equal(345, rules.Count);
-            Assert.Equal(192,rules.Count(rule => rule.Soundness is Soundness.Sound));
-            Assert.Equal(153, rules.Count(rule => rule.Soundness is Soundness.SoundUnderAssumptions));
+            Assert.Equal(191, rules.Count(rule => rule.Soundness is Soundness.Sound));
+            Assert.Equal(154, rules.Count(rule => rule.Soundness is Soundness.SoundUnderAssumptions));
 
             // And every set still reports the weakest of them, which is what makes the set grain
             // uninformative rather than wrong.

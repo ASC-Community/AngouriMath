@@ -1416,12 +1416,11 @@ namespace AngouriMath.Core.Transformations.Matching
             new MatchedRule(
                 "a-statement-implies-itself",
                 MatchPattern.Node<Impliesf>(MatchPattern.Any("a"), MatchPattern.Any("a")),
-                bound => Entity.Boolean.True,
-                Soundness.Sound,
-                // One leaf, from a node that had two copies of `a` under it.
-                growth: RewriteRuleGrowth.Collects,
+                bound => Entity.Boolean.True.Provided(Functions.Patterns.TruthCondition(bound["a"])),
+                Soundness.SoundUnderAssumptions,
+                // Left Unknown: as for the statement or its negation above.
                 when: bound => Functions.Patterns.IsLogic(bound["a"]),
-                description: "(a implies a) = True"),
+                description: "(a implies a) = True, where a has a truth value"),
 
             new MatchedRule(
                 "a-statement-differs-from-itself-nowhere",

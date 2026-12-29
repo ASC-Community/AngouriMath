@@ -55,6 +55,21 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 [#3146](https://github.com/asc-community/AngouriMath/issues/3146)
 
+### A statement or its negation, and a statement that implies itself, are true only where the statement has a value
+
+**Silent.** `s or not s` and `s implies s` were `True` for each equality `s`, also where a side of it has no value. The answer now has that
+condition, as `s xor s` has had. The condition is the library's for the function, which leaves out `z = 0` for `ln(z)` and `z = i` for
+`arctan(z)`: evaluated there, these are infinite, and `ln(z) = 1 or not ln(z) = 1` was `True` at `z = 0`, and has no value now.
+
+| Input, simplified | Was (2.11.8) | Now | At | Was | Now |
+|---|---|---|---|---|---|
+| `y/z = 1 or not y/z = 1` | `True` | `True provided not z = 0` | `z = 0` | `True` | `NaN` |
+| `y/z = 1 implies y/z = 1` | `True` | `True provided not z = 0` | `z = 0` | `True` | `NaN` |
+| `x > 0 implies x > 0` | `True` | `True provided x in RR` | `x = i` | `True` | `NaN` |
+| `y = 1 or not y = 1` | `True` | `True` | | | |
+
+[#3259](https://github.com/asc-community/AngouriMath/issues/3259)
+
 ---
 
 ## 2.11.8 — since 2.11.7
