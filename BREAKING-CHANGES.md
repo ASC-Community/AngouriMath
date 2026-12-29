@@ -40,6 +40,23 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.9 — since 2.11.8
+
+### A limit whose conditions exclude each other is left as it is
+
+**Silent.** The parts of `1/x + 1/x^c` were read under `Re(c) > 0` and under `-Re(c) > 0`. No number meets both, so the answer had no value for any
+`c`. Now the limit is left, and has its value once `c` has one.
+
+| Input | Was (2.11.8) | Now | At | Was | Now |
+|---|---|---|---|---|---|
+| `limitright(1/x + 1/x^c, x, 0)` | `+oo * c * 1/(c+1) provided Re(c) > 0 and -Re(c) > 0` | unevaluated | `c = -1/2` | `NaN` | `+oo` |
+| `limitright(1/x - 1/x^c, x, 0)` | the same | unevaluated | `c = 2` | `NaN` | `-oo` |
+| `limitright(1/x - 1/x^c, x, 0)` | the same | unevaluated | `c = 1` | `NaN` | `0` |
+
+[#3146](https://github.com/asc-community/AngouriMath/issues/3146)
+
+---
+
 ## 2.11.8 — since 2.11.7
 
 ### An integral of a power with a letter as its exponent has its value where a bound is 0

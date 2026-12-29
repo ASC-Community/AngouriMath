@@ -45,6 +45,20 @@ namespace AngouriMath.Tests.Calculus
             Assert.True(after.IsNaN || after == before, $"{after} at {number}, where the limit is {before}");
         }
 
+        // Its parts were read under Re(a) > 0 and -Re(a) > 0, so that the answer said nothing for any a.
+        // https://github.com/asc-community/AngouriMath/issues/3146
+        [Theory]
+        [InlineData("limitright(1/x + 1/x^a, x, 0)", "-1/2", "+oo")]
+        [InlineData("limitright(1/x + 1/x^a, x, 0)", "0", "+oo")]
+        [InlineData("limitright(1/x + 1/x^a, x, 0)", "-1", "+oo")]
+        [InlineData("limitright(1/x + 1/x^a, x, 0)", "2", "+oo")]
+        [InlineData("limitright(1/x - 1/x^a, x, 0)", "1/2", "+oo")]
+        [InlineData("limitright(1/x - 1/x^a, x, 0)", "2", "-oo")]
+        [InlineData("limitright(1/x - 1/x^a, x, 0)", "1", "0")]
+        [InlineData("limitright((x + x^a)/(x * x^a), x, 0)", "-1/2", "+oo")]
+        public void IsLeftWhereNoNumberMeetsTheConditions(string input, string number, string expected)
+            => Assert.Equal(expected.ToEntity().Evaled, input.ToEntity().InnerSimplified.Substitute("a", number).InnerSimplified.Evaled);
+
         [Theory]
         [InlineData("limit(sin(a x)/(a x), x, 0)", "1")]
         [InlineData("limit(sin(a x)/x, x, 0)", "a")]

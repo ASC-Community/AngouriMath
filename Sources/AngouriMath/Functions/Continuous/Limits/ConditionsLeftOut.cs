@@ -34,9 +34,10 @@ namespace AngouriMath.Functions.Algebra
 
         /// <summary>
         /// <paramref name="limit"/>, found for <paramref name="expr"/>, provided each of <paramref name="conditions"/> that
-        /// fails at some values of the symbols where <paramref name="expr"/> is seen not to tend to it.
+        /// fails at some values of the symbols where <paramref name="expr"/> is seen not to tend to it, or
+        /// <see langword="null"/> where no values meet them all, and nothing is said of any.
         /// </summary>
-        private static Entity WhereItIsTheLimit(Entity limit, HashSet<Entity> conditions, Entity expr, Variable x, Entity dest, ApproachFrom side)
+        private static Entity? WhereItIsTheLimit(Entity limit, HashSet<Entity> conditions, Entity expr, Variable x, Entity dest, ApproachFrom side)
         {
             var symbols = expr.Vars.Concat(dest.Vars).Where(symbol => symbol != x).Distinct().ToList();
             var (value, given) = limit.InnerSimplified is Providedf(var inner, var predicate) ? (inner, predicate) : (limit, Boolean.True);
@@ -61,10 +62,24 @@ namespace AngouriMath.Functions.Algebra
                         left.Remove(condition);
                     }
             }
-            return ReferenceEquals(result, limit) ? limit : result.InnerSimplified;
+            // The parts of 1/x + 1/x^a were read under Re(a) > 0 and under -Re(a) > 0.
+            // https://github.com/asc-community/AngouriMath/issues/3146
+            return ReferenceEquals(result, limit) ? limit : ExcludeEachOther(Conjuncts(given).ToList()) ? null : result.InnerSimplified;
 
             static IEnumerable<Entity> Conjuncts(Entity statement)
                 => statement is Andf(var left, var right) ? Conjuncts(left).Concat(Conjuncts(right)) : new[] { statement };
+
+            // Two of them ask two numbers to be above 0 whose sum is not.
+            static bool ExcludeEachOther(List<Entity> statements)
+            {
+                var above = statements.Select(static statement => statement switch
+                {
+                    Greaterf(var larger, var smaller) => larger - smaller,
+                    Lessf(var smaller, var larger) => larger - smaller,
+                    _ => null
+                }).OfType<Entity>().ToList();
+                return above.Where((one, i) => above.Skip(i + 1).Any(other => (one + other).Simplify() is Real { IsNaN: false } sum && !sum.IsPositive)).Any();
+            }
 
             bool IsNotTheLimitWhereItFails(Entity condition, List<Entity> others)
             {
