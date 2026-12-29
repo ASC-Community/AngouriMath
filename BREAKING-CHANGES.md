@@ -40,6 +40,26 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.10 — since 2.11.9
+
+### Over the reals, a system's row that is real at some values of a letter only is the row at those values
+
+**Silent.** With `MathS.Settings.Codomain` at `Domain.Real`, a row such as `[a, i a]` was answered for every `a`, and is real at `a = 0` only.
+
+| System, each `= 0`, for `x, y` | Was (2.11.8) | Now |
+|---|---|---|
+| `x^2 + y^2`, `x - a` | `[a, -i a]`, `[a, i a]` | `[0, 0] provided a = 0` |
+| `x^2 + y^2`, `x + y - a` | `[a / (1 - i), -i a / (1 - i)]`, `[a / (1 + i), i a / (1 + i)]` | `[0, 0] provided a = 0` |
+| `x^2 + y^2`, `x - a^2 + 4` | `[a^2 - 4, ±i (a^2 - 4)]` | `[0, 0] provided a = 2`, `[0, 0] provided a = -2` |
+| `x^2 + (y - b)^2`, `x - a` | `[a, b - i a]`, `[a, b + i a]` | `[a, b provided a = 0]` |
+| `x^2 + a^2`, `y - 1/a` | `[-i a, 1/a]`, `[i a, 1/a]` | none |
+| `x - b sqrt(a)`, `y - 1` | `[b sqrt(a), 1]` | `[b sqrt(a) provided a >= 0 or b = 0, 1]` |
+| `x - sqrt(a) - sqrt(b)`, `y - 1` | `[sqrt(a) + sqrt(b), 1]` | the same, provided `Im(sqrt(a)) + Im(sqrt(b)) = 0` |
+
+[#2908](https://github.com/asc-community/AngouriMath/issues/2908)
+
+---
+
 ## 2.11.9 — since 2.11.8
 
 ### A limit whose conditions exclude each other is left as it is

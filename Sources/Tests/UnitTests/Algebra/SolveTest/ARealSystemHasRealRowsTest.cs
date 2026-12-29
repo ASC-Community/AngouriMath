@@ -64,6 +64,61 @@ namespace AngouriMath.Tests.Algebra
         }
 
         /// <summary>
+        /// A row with an entry real at some values of the system's symbols only is the row there, and no row
+        /// where the others have no value: <c>x^2 + y^2 = 0</c>, <c>x = a</c> was answered <c>[a, -i a]</c> and
+        /// <c>[a, i a]</c>, neither real at <c>a = 1</c>. The real solutions are counted at the given values.
+        /// </summary>
+        [Theory]
+        [InlineData("x^2 + y^2", "x - a", "0", "0", 1)]
+        [InlineData("x^2 + y^2", "x - a", "1", "0", 0)]
+        [InlineData("x^2 + y^2", "x + y - a", "0", "0", 1)]
+        [InlineData("x^2 + y^2", "x + y - a", "2", "0", 0)]
+        [InlineData("x^2 + 4 * y^2", "x + y - a", "2", "0", 0)]
+        [InlineData("x^2 + 2 * y^2", "x + y - a", "2", "0", 0)]
+        [InlineData("x^2 + x * y + y^2", "x - a", "2", "0", 0)]
+        [InlineData("x^2 + x * y + y^2", "x - a", "0", "0", 1)]
+        [InlineData("x^2 + y^2", "x * y - a", "2", "0", 0)]
+        [InlineData("x^2 + y^2", "x - a^2 + 4", "2", "0", 1)]
+        [InlineData("x^2 + y^2", "x - a^2 + 4", "-2", "0", 1)]
+        [InlineData("x^2 + y^2", "x - a^2 + 4", "1", "0", 0)]
+        [InlineData("x^2 + y^2", "x - a - b", "2", "-2", 1)]
+        [InlineData("x^2 + y^2", "x - a - b", "2", "1", 0)]
+        [InlineData("x^2 + (y - b)^2", "x - a", "0", "3", 1)]
+        [InlineData("x^2 + (y - b)^2", "x - a", "1", "3", 0)]
+        [InlineData("x^2 + a^2", "y - x - b", "0", "3", 1)]
+        [InlineData("x^2 + (a^2 - 1)^2", "y - sqrt(a)", "1", "0", 1)]
+        [InlineData("x^2 + (a^2 - 1)^2", "y - sqrt(a)", "-1", "0", 0)]
+        public void Issue2908_ARowRealAtSomeValuesOfASymbolIsTheRowThere(string first, string second, string a, string b, int points)
+            => AssertRealPoints(first, second, "x", "y", a, b, points);
+
+        /// <summary>
+        /// An entry through a product, a quotient or two roots is provided where it is real, as a root of one equation is:
+        /// <c>b sqrt(a)</c>, <c>1 / sqrt(a)</c> and <c>sqrt(a) + sqrt(b)</c> had no condition.
+        /// </summary>
+        [Theory]
+        [InlineData("x - b * sqrt(a)", "y - 1", "4", "3", 1)]
+        [InlineData("x - b * sqrt(a)", "y - 1", "-4", "3", 0)]
+        [InlineData("x - b * sqrt(a)", "y - 1", "-4", "0", 1)]
+        [InlineData("x - 1 / sqrt(a)", "y - 1", "4", "0", 1)]
+        [InlineData("x - 1 / sqrt(a)", "y - 1", "-4", "0", 0)]
+        [InlineData("x - sqrt(a) - sqrt(b)", "y - 1", "4", "9", 1)]
+        [InlineData("x - sqrt(a) - sqrt(b)", "y - 1", "4", "-9", 0)]
+        [InlineData("x^3 - sin(a)^2", "x - y - sqrt(a)", "1", "0", 1)]
+        [InlineData("x^3 - sin(a)^2", "x - y - sqrt(a)", "-1", "0", 0)]
+        [InlineData("x^2 + y^2", "x * y - a * b", "1", "2", 0)]
+        [InlineData("x^2 + y^2", "x * y - a * b", "1", "0", 1)]
+        public void Issue2908_ARowThroughAProductOrTwoRootsIsProvidedWhereItIsReal(string first, string second, string a, string b, int points)
+            => AssertRealPoints(first, second, "x", "y", a, b, points);
+
+        /// <summary><c>1/a</c> has no value at the one <c>a</c> where <c>x^2 + a^2 = 0</c> has a real root.</summary>
+        [Fact]
+        public void Issue2908_ARowWithNoValueWhereItIsRealIsNoRow()
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Null(Solve("x^2 + a^2", "y - 1 / a"));
+        }
+
+        /// <summary>
         /// The three real roots of <c>x^3 - 3x + 1</c> are each written through <c>sqrt(-2187)</c>,
         /// and are kept; an odd root of a negative number is real, and is kept.
         /// </summary>
@@ -556,6 +611,13 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("x^2 + y^2 - a", "y^4 - b * x", "y", "x", "3/2", "7/5", 2)]
         [InlineData("x^2 + y^2 - a", "y^4 - b * x", "y", "x", "-2", "1/3", 0)]
         public void Issue2908_CardanosAndFerrarisRootsThroughARootOfUnityAreReadAsTheyExpand(string first, string second, string u, string v, string a, string b, int points)
+            => AssertRealPoints(first, second, u, v, a, b, points);
+
+        /// <summary>
+        /// The rows whose conditions hold at <paramref name="a"/> and <paramref name="b"/> are real there, solve the system, and are
+        /// <paramref name="points"/> different solutions.
+        /// </summary>
+        private static void AssertRealPoints(string first, string second, string u, string v, string a, string b, int points)
         {
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);
             var solved = MathS.Equations(first, second).Solve(u, v);

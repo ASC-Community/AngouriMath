@@ -1012,7 +1012,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var digits = IntervalDigits();
             if (RadicalRoot.Of(entry, digits) is { } radical)
                 return radical.Condition;
-            return CardanoRoot.WhereReal(entry) ?? WhereItsOneFunctionIsReal(entry) ?? WhereANumberTimesASquareRootIsReal(entry, digits);
+            return CardanoRoot.WhereReal(entry) ?? WhereItsOneFunctionIsReal(entry) ?? WhereANumberTimesASquareRootIsReal(entry, digits)
+                // b sqrt(a), 1 / sqrt(a) and sqrt(a) + sqrt(b), as a root of one equation is.
+                ?? WhereRealThroughAFactor(entry, digits) ?? WhereItsFewPartsMakeItReal(entry);
         }
 
         /// <summary>

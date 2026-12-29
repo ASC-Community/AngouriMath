@@ -1526,10 +1526,69 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 => TreeAnalyzer.TryGetPolynomial(node, t, out var monomials)
                     && monomials.All(monomial => monomial.Key.Sign >= 0 && monomial.Value.InnerSimplified is Rational);
 
-            // i, or an even root of a negative number.
-            static bool IsWrittenOffTheRealLine(Entity point)
-                => point.Nodes.Any(node => node is Complex and not Real
-                    || node is Powf(Real { IsNegative: true }, Rational { ERational.Denominator: var denominator }) && denominator.IsEven);
+        }
+
+        /// <summary>Whether it is written through i, or an even root of a negative number.</summary>
+        private static bool IsWrittenOffTheRealLine(Entity point)
+            => point.Nodes.Any(node => node is Complex and not Real
+                || node is Powf(Real { IsNegative: true }, Rational { ERational.Denominator: var denominator }) && denominator.IsEven);
+
+        /// <summary>
+        /// A row of a system with an entry that can be real at finitely many values of one of the system's own
+        /// <paramref name="symbols"/> only, as the rows at those values, each entry provided the symbol is that value; else
+        /// with each entry <c>u + i v</c>, for real <c>u</c> and <c>v</c>, as <c>u</c> provided <c>v = 0</c>; or
+        /// <see langword="null"/> where it has no such entry.
+        /// https://github.com/asc-community/AngouriMath/issues/2908
+        /// </summary>
+        internal static List<List<Entity>>? RowsWhereTheyCanBeReal(IReadOnlyList<Entity> row, IReadOnlyCollection<Variable> symbols)
+        {
+            foreach (var entry in row)
+            {
+                var body = entry;
+                while (body is Providedf(var expression, _))
+                    body = expression;
+                if (!body.Vars.Any() || WhereItCanBeReal(body, symbols) is not var (t, imaginaryPart) || !symbols.Contains(t)
+                    || RealZerosOf(imaginaryPart, t) is not { } points || points.Any(IsWrittenOffTheRealLine))
+                    continue;
+                var rows = new List<List<Entity>>();
+                foreach (var point in points)
+                    if (row.Select(one => At(one, t, point)).ToList() is var there && there.TrueForAll(one => one is not null))
+                        rows.Add(there.ConvertAll(one => one!));
+                return rows;
+            }
+            var read = row.Select(entry => AsItsRealPart(entry)).ToList();
+            return read.SequenceEqual(row) ? null : new() { read };
+
+            Entity AsItsRealPart(Entity entry)
+            {
+                var body = entry;
+                Entity? condition = null;
+                if (entry is Providedf(var expression, var predicate))
+                    (body, condition) = (expression, predicate);
+                if (!body.Vars.Any() || RealAndImaginaryParts(body, symbols) is not var (re, im) || !im.Vars.Any())
+                    return entry;
+                // v = 0 and not -2 v = 0, so that two rows that are each other's conjugate become one.
+                while (im is Mulf(var number, var rest) && IsANonzeroRealNumber(number))
+                    im = rest;
+                var isReal = im.EqualTo(Integer.Zero).Simplify();
+                return re.Simplify().Provided(condition is null ? isReal : condition & isReal);
+            }
+
+            // The entry where the symbol is that value, or null where it has no real value or its condition fails.
+            static Entity? At(Entity entry, Variable t, Entity point)
+            {
+                Entity condition = t.EqualTo(point);
+                for (; entry is Providedf(var expression, var predicate); entry = expression)
+                    if (predicate.Substitute(t, point).InnerSimplified is not Entity.Boolean { Value: true } and var there)
+                    {
+                        if (there is Entity.Boolean)
+                            return null;
+                        condition &= there;
+                    }
+                var at = entry.Substitute(t, point);
+                var member = PartsOf(at) is (var re, var im) && im.InnerSimplified is Integer { IsZero: true } ? re.InnerSimplified : at.InnerSimplified;
+                return IsShownNotReal(member) || member.IsConstant && member.Evaled is not Complex { IsFinite: true } ? null : member.Provided(condition);
+            }
         }
 
         /// <summary>
@@ -2431,10 +2490,20 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         return Read(rest) is { } p2 ? (k * p2.Re, k * p2.Im) : null;
                     case Divf(var rest, var k) when IsANonzeroRealNumber(k):
                         return Read(rest) is { } p3 ? (p3.Re / k, p3.Im / k) : null;
+                    // And a number off the real line: a system's row has a / (1 - i).
+                    case Mulf(var c3, var rest) when !c3.Vars.Any():
+                        return Times(PartsOf(c3), Read(rest));
+                    case Mulf(var rest, var c4) when !c4.Vars.Any():
+                        return Times(PartsOf(c4), Read(rest));
+                    case Divf(var rest, var c5) when !c5.Vars.Any() && c5.Evaled is Complex { IsFinite: true, IsZero: false }:
+                        return PartsOf(c5) is var (cr5, ci5) && cr5 * cr5 + ci5 * ci5 is var size ? Times((cr5 / size, -ci5 / size), Read(rest)) : null;
                     default:
                         return null;
                 }
             }
+
+            static (Entity Re, Entity Im)? Times((Entity Re, Entity Im)? number, (Entity Re, Entity Im)? parts)
+                => number is var (a, b) && parts is var (re, im) ? (a * re - b * im, a * im + b * re) : null;
         }
 
         /// <summary><paramref name="node"/> as <c>k sqrt(w)</c>, for a real number <c>k</c> that is not 0.</summary>
