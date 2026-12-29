@@ -1281,7 +1281,8 @@ namespace AngouriMath
                     return true;
                 // The antiderivative has a value at a jump that is not kept out by its bounds being on one side of it, and that
                 // value need not be its limit from between them.
-                if ((jumps || kinds.Contains(Kind.Jump)) && SidesItHasAt(antiderivative, at, samples).Count > 0)
+                // A power with a symbol in its exponent has none: beside 0, x^(1/100) is only steep.
+                if ((jumps || exponent is null && kinds.Contains(Kind.Jump)) && SidesItHasAt(antiderivative, at, samples).Count > 0)
                     NoBoundIsAt(at, from, to, antiderivative, stepsAreAdded: false);
                 if (!outside && continuous is null && exists is null && DivergesAcross(antiderivative, at, from, to) is { } sign)
                 {

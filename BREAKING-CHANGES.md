@@ -40,6 +40,25 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.8 — since 2.11.7
+
+### An integral of a power with a letter as its exponent has its value where a bound is 0
+
+**Silent.** 2.11.7 asked for more than it had to: neither bound was to be at the zero of the base. The power is continuous there where its
+exponent is above 0, and these integrals have the values of 2.11.6 again.
+
+| Input | At | 2.11.6 | Was (2.11.7) | Now |
+|---|---|---|---|---|
+| `integral(x^n, x, s, t)` | `n = 2`, `s = 0`, `t = 1` | `1/3` | `NaN` | `1/3` |
+| `integral(x^n, x, 1, t)` | `n = 1/2`, `t = 0` | `-2/3` | `NaN` | `-2/3` |
+| `integral((x+c)^n, x, s, t)` | `c = -1`, `n = 2`, `s = 1`, `t = 3` | `8/3` | `NaN` | `8/3` |
+| `integral((c*x+1)^n, x, s, t)` | `c = -1`, `n = 2`, `s = 0`, `t = 1` | `1/3` | `NaN` | `1/3` |
+| `integral(1/x^n, x, s, t)` | `n = 1/2`, `s = 0`, `t = 4` | `4` | `NaN` | `4` |
+
+[#3255](https://github.com/asc-community/AngouriMath/issues/3255)
+
+---
+
 ## 2.11.7 — since 2.11.6
 
 ### An integral with letters up to an infinite bound has a value in more of its cases
