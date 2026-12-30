@@ -741,13 +741,55 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (!shifted)
                 underTheRoot = EvaluableWhereSmall(underTheRoot, simplifying: false, MathS.Sqr(D1), 4 * MathS.Pow(D0, 3));
             var C = !shifted
-                ? MathS.Pow((D1 + MathS.Sqrt(underTheRoot)) / 2, Rational.Create(1, 3))
+                ? TheSquareRootIsSubtracted(a, D0, D1)
+                    ? -MathS.Pow((MathS.Sqrt(underTheRoot) - D1) / 2, Rational.Create(1, 3))
+                    : MathS.Pow((D1 + MathS.Sqrt(underTheRoot)) / 2, Rational.Create(1, 3))
                 : D1.Evaled is Real { IsNegative: true }
                     ? -MathS.Pow(-D1, Rational.Create(1, 3))
                     : MathS.Pow(D1, Rational.Create(1, 3));
 
             return new[] { u1, u2, u3 }.Select(uk =>
                 shifted ? -(b + uk * C) / 3 / a : -(b + uk * C + D0 / C / uk) / 3 / a);
+        }
+
+        /// <summary>
+        /// Whether <c>C^3 = (D1 - sqrt(D1^2 - 4 D0^3)) / 2</c> is to be taken in Cardano's formula, for coefficients with names.
+        /// </summary>
+        /// <remarks>
+        /// Either sign gives the same three roots. Only one that is not 0 can be divided by, and the sum is 0 where <c>D0 = 0</c> and
+        /// <c>sqrt(D1^2) = -D1</c>, the difference where <c>D0 = 0</c> and <c>sqrt(D1^2) = D1</c>. So what counts is <c>D1</c> at
+        /// the values of the names for which <c>D0</c> is 0. For <c>x^3 + a x - 1</c> it is -27, and for <c>x^3 + a x^2 - 1</c>, where it
+        /// is <c>2 a^3 - 27</c>, too, as <c>D0 = a^2</c> is 0 for <c>a = 0</c> only. With the sum the roots were <c>0/0</c> there.
+        /// Where <c>D1</c> has both signs at such values, as for <c>x^3 + a x + b</c>, neither serves for all, and the sum is taken;
+        /// where only values that are not real differ, the real ones decide.
+        /// https://github.com/asc-community/AngouriMath/issues/3223
+        /// </remarks>
+        private static bool TheSquareRootIsSubtracted(Entity a, Entity D0, Entity D1)
+        {
+            if (!D0.Vars.Any())
+                return false;
+            if (D1.Evaled is Complex number)
+                return IsMinusTheRootOfItsSquare(number);
+            if (a.Vars.Concat(D0.Vars).Concat(D1.Vars).Distinct().ToList() is not { Count: 1 } names || AsAPolynomial(D0, out _) is null
+                || AnalyticalEquationSolver.Solve(D0, names[0]) is not Entity.Set.FiniteSet values)
+                return false;
+            var (all, real) = ((bool?)null, (bool?)null);
+            var (mixed, mixedReal) = (false, false);
+            foreach (var value in values)
+            {
+                if (value.Evaled is not Complex at || a.Substitute(names[0], value).Evaled is Complex { IsZero: true }
+                    || D1.Substitute(names[0], value).Evaled is not Complex { IsFinite: true, IsZero: false } there)
+                    continue;
+                var minus = IsMinusTheRootOfItsSquare(there);
+                (all, mixed) = (all ?? minus, mixed || all is { } before && before != minus);
+                if (at is Real)
+                    (real, mixedReal) = (real ?? minus, mixedReal || real is { } first && first != minus);
+            }
+            return !mixed ? all is true : !mixedReal && real is true;
+
+            // sqrt(z^2) = -z, for the principal root.
+            static bool IsMinusTheRootOfItsSquare(Complex value)
+                => value.RealPart is { IsNegative: true } || value.RealPart.IsZero && value.ImaginaryPart is { IsNegative: true };
         }
 
         /// <summary>

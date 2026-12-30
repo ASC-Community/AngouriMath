@@ -58,6 +58,19 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 [#2908](https://github.com/asc-community/AngouriMath/issues/2908)
 
+### A cubic equation with a letter has its roots where its formula was 0/0
+
+**Silent.** The formula for a cubic takes a square root with either sign, and one of the two divided by 0 for some value of the letter. The other sign is taken where it serves for each such value. The solutions are written with the other sign, and are the same for the other values.
+
+| Solutions for `x`, at `a = 0` | Was (2.11.9) | Now |
+|---|---|---|
+| `x^3 + a*x - 1 = 0` | `NaN` | `1`, `-1/2 ± sqrt(3)/2 i` |
+| `x^3 + a*x^2 - 1 = 0` | `NaN` | `1`, `-1/2 ± sqrt(3)/2 i` |
+
+Still `NaN`: `x^3 + a*x + a = 0` at `a = 0`, where both signs give 0, `x^3 + a*x + b = 0` at `a = 0` for `b = 0` and for a negative `b`, and the quartic `x^4 + a*x = 1` at `a = 0`.
+
+[#3223](https://github.com/asc-community/AngouriMath/issues/3223)
+
 ---
 
 ## 2.11.9 — since 2.11.8
