@@ -42,6 +42,20 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## 2.11.10 — since 2.11.9
 
+### A polynomial equation is not answered with some of its roots
+
+**Silent.** The solver's lists of roots are counted now. A polynomial with whole numbers, fractions and `i` for coefficients has a number of different roots, and of real ones, that is known exactly. Where the answer has fewer, the others are added. An answer that has all its roots is as before.
+
+| Equation | Was (2.11.9) | Now |
+|---|---|---|
+| `((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` | 14 of its 16 real roots | all 16 |
+| `(((-5 - x)^3 - x)^4 - x + 4)^2 - x = 0` | 2 of its 24 roots | all 24 |
+| `(x - 1) (x - 2) (x - 3) (x - 4) (x + 1) (x + 2) (x + 3) (x + 4) (x + 5) (x + 6) x (x^5 - 2/9) - 8/5 x = 0` | 15 of its 16 roots, without `0` | all 16 |
+
+Where two roots are the same number in the digits that are set, the equation is left unsolved. The count is not made for a degree above 64, nor with other numbers in it, such as `sqrt(2)` or `pi`.
+
+[#3238](https://github.com/asc-community/AngouriMath/issues/3238)
+
 ### Over the reals, a system's row that is real at some values of a letter only is the row at those values
 
 **Silent.** With `MathS.Settings.Codomain` at `Domain.Real`, a row such as `[a, i a]` was answered for every `a`, and is real at `a = 0` only.
