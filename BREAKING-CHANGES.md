@@ -42,24 +42,6 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## 2.11.10 — since 2.11.9
 
-### A limit tells a constant from 1 or 0 where the digits do not
-
-**Silent.** A constant that rounds to 1, 0 or another whole number at the working digits (100) was read as that number. Such a limit is now taken with as many digits as tell the two apart, up to 2,000. These limits take longer, most of them under a second.
-
-| Input | Was (2.11.9) | Now |
-|---|---|---|
-| `limit((1 + 10^(-101))^t, t, +oo)` | `1` | `+oo` |
-| `limit((1 - 10^(-101))^t, t, +oo)` | `1` | `0` |
-| `limit(erf(20)^t, t, +oo)` | `1` | `0` |
-| `limit(t * (1 - erf(20)), t, +oo)` | `0` | `+oo` |
-| `limit((t + 1)/t * erf(20) * pi, t, +oo)` | `pi` | `erf(20) * pi` |
-| `erf(20)^t` | `1` | `erf(20)^t` |
-| `t^erf(20)`, simplified | `t` | `t^erf(20)` |
-
-As before, a constant that needs more digits is read rounded: `limit((1 + 10^(-1500))^t, t, +oo)` is `1`, and `limit(e^(-10^12) * t, t, +oo)` is `0`.
-
-[#3229](https://github.com/asc-community/AngouriMath/issues/3229)
-
 ### Over the reals, a system's row that is real at some values of a letter only is the row at those values
 
 **Silent.** With `MathS.Settings.Codomain` at `Domain.Real`, a row such as `[a, i a]` was answered for every `a`, and is real at `a = 0` only.
