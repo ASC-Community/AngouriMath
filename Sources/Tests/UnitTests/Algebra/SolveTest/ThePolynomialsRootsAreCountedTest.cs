@@ -21,6 +21,7 @@ namespace AngouriMath.Tests.Algebra
     /// that is short of one is seen, and completed.
     /// https://github.com/asc-community/AngouriMath/issues/3238
     /// </summary>
+    [Trait("Area", "Algebra")]
     public sealed class ThePolynomialsRootsAreCountedTest
     {
         private static Entity[] Roots(string equation, Domain codomain, int digits = 100)
