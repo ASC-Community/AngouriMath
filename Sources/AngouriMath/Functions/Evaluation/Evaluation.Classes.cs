@@ -2175,7 +2175,10 @@ namespace AngouriMath
         private Entity ExpandOnTwoAndTArguments<T>(Entity left, Entity right, T third, Func<Entity, Entity, T, Entity?> operation, Func<Entity, Entity, Entity, T, Entity> defaultCtor, bool isExact,
             bool propagateSet = true)
         {
-            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAValueOnlyRoundingMade(this, n))
+            // The integral of e^x over [0, 10^12] is e^(10^12) - 1, whose decimal is +oo: an infinity, a zero and no value are of the
+            // decimals, and the operation is asked for its own. https://github.com/asc-community/AngouriMath/issues/3229
+            if (isExact && this.Evaled is (Number { IsExact: true } or Boolean) and var n && !IsAValueOnlyRoundingMade(this, n)
+                && (this is not Integralf || n is Number.Complex { IsFinite: true, IsNaN: false, IsZero: false }))
                 return n;
 
             left = left.InnerSimplified(isExact);

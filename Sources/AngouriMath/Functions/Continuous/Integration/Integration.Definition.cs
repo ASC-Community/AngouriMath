@@ -663,8 +663,16 @@ namespace AngouriMath
         }
 
         /// <summary>
+        /// Whether <paramref name="value"/>, which evaluates to an infinity, is a finite number past the range of a decimal: there is no infinity in it
+        /// as it is simplified. https://github.com/asc-community/AngouriMath/issues/3229
+        /// </summary>
+        internal static bool IsOnlyTooLarge(Entity value)
+            => value.Evaled is Number.Complex { IsFinite: false, IsNaN: false } && !value.InnerSimplified.Nodes.Any(static node => node is Number { IsFinite: false });
+
+        /// <summary>
         /// <c>NaN</c> where two of <paramref name="pieces"/>, each the limit of an improper integral's part taken on its own,
-        /// are infinities in different directions; <see langword="null"/>, to add them as they are, otherwise.
+        /// are infinities in different directions; the infinity where the others are finite and too large for a decimal;
+        /// <see langword="null"/>, to add them as they are, otherwise.
         /// </summary>
         /// <remarks>
         /// The bounds of an improper integral, and the two sides of a break inside it, go to their limits independently,
@@ -684,14 +692,18 @@ namespace AngouriMath
                 if (piece.Evaled is not Number.Complex { IsNaN: false } value)
                     continue;
                 var (real, imaginary) = (value.RealPart.EDecimal, value.ImaginaryPart.EDecimal);
-                if (real.IsFinite && imaginary.IsFinite)
+                // e^(10^12) is finite, and only too large for its decimal.
+                if (real.IsFinite && imaginary.IsFinite || IsOnlyTooLarge(piece))
                     continue;
                 var here = (real.IsInfinity() ? real.Sign : 0, imaginary.IsInfinity() ? imaginary.Sign : 0);
                 if (direction is { } earlier && earlier != here)
                     return Real.NaN;
                 direction = here;
             }
-            return null;
+            // Beside an infinity a real number too large for its decimal is nothing: +oo - e^(10^12) is +oo.
+            return direction is (_, 0) && pieces.Any(static piece => IsOnlyTooLarge(piece))
+                && pieces.All(static piece => piece.Evaled is Number.Real { IsNaN: false })
+                ? direction is ( > 0, _) ? Number.Real.PositiveInfinity : Number.Real.NegativeInfinity : null;
         }
 
         /// <summary>

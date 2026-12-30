@@ -55,6 +55,18 @@ those it is left as written. A power that is below every number the library has,
 | `(1 + 10^(-6000))^t`, `(1 + e^(-10^20))^t` | `1` | as written |
 | `e^(-10^20) * t` | `0` | as written |
 
+### An integral that is a number too large for a decimal is that number
+
+**Silent.** `e^(10^12)` is finite, and its decimal is not: the library's decimals end at `10^100000`. `Simplify` read an integral with such a value
+as infinite. `Evaled`, which is the decimal, still does.
+[#3229](https://github.com/asc-community/AngouriMath/issues/3229)
+
+| Simplified | Was (2.11.12) | Now |
+|---|---|---|
+| `integral(e^x, x, 0, 10^12)` | `+oo` | `e ^ 1000000000000 - 1` |
+| `integral(e^x, x, 10^12, 10^13)` | `NaN` | `e ^ 10000000000000 - e ^ 1000000000000` |
+| `integral(e^x - 1/x^2, x, 0, 10^12)` | `NaN` | `-oo` |
+
 ---
 
 ## 2.11.12 — since 2.11.11
