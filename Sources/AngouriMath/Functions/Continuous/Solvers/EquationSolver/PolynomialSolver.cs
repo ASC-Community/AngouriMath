@@ -1711,7 +1711,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     // https://github.com/asc-community/AngouriMath/issues/3097
                     // Nor is any other it made 0: x^(1 - erf(20)) was simplified to 1, as x^0.
                     // https://github.com/asc-community/AngouriMath/issues/3102
-                    if (pow_num.ContainsNode(aVar) ? Entity.RestsOnARounding(pow_num) : Entity.IsZeroOnlyByRounding(pow_num))
+                    // Nor a whole number: t^erf(20) was simplified to t.
+                    // https://github.com/asc-community/AngouriMath/issues/3229
+                    if (Entity.RestsOnARounding(pow_num) || !pow_num.ContainsNode(aVar) && Entity.IsZeroOnlyByRounding(pow_num))
                         return null;
                     // x ^ 0.3 is bad
                     if (!power.AllowFloat && value is not Integer)

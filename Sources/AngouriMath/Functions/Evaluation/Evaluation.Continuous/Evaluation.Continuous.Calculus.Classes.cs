@@ -517,6 +517,14 @@ namespace AngouriMath
             /// <inheritdoc/>
             protected override Entity InnerSimplify(bool isExact)
             {
+                // A constant that rounds to another number has to reach the limit as it is written: with erf(20) evaluated
+                // first, erf(20)^t is 1^t. https://github.com/asc-community/AngouriMath/issues/3229
+                if (!isExact && limitsBeingTaken == 0 && Functions.Algebra.ConstantsThatRound.DigitsFor(Expression) is { }
+                    && Expression.InnerSimplified is not (Providedf or Piecewise or Matrix or Set) and var written)
+                {
+                    var at = Destination.InnerSimplified;
+                    return Limited(written, at, (Var, ApproachFrom)) ?? New(written, Var, at, ApproachFrom);
+                }
                 if (Expression.InnerSimplified(isExact) is var body
                     && (body is Providedf { Predicate: var predicate } && predicate.ContainsNode(Var)
                         || body is Piecewise { Cases: var cases } && cases.Any(@case => @case.Predicate.ContainsNode(Var))))

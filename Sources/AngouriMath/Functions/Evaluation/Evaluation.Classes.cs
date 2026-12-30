@@ -71,7 +71,18 @@ namespace AngouriMath
                || IsARationalOnlyRoundingMade(node, value) || IsANaNOnlyLostDigitsMade(node, value)
                || IsAComparisonOfARounding(node, value) || IsAnIntegerPartAtItsBoundary(node, value)
                || IsAProductOfARoundedZero(node, value) || IsATrigonometricValueOnlyRoundingMade(node, value)
-               || IsANaNOfADivisionByARoundedZero(node, value);
+               || IsANaNOfADivisionByARoundedZero(node, value) || HasAPowerOfARoundedOne(node, value);
+
+        /// <summary>
+        /// Whether <paramref name="value"/> rests on a power, with a name in its exponent, of a constant that only rounding makes 1:
+        /// <c>erf(20)^t</c> was simplified to 1, and is near 0 for <c>t = 10^200</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3229
+        /// For v3, which removes the rounding, to take out: https://github.com/asc-community/AngouriMath/issues/1498
+        /// </summary>
+        private static bool HasAPowerOfARoundedOne(Entity node, Entity value)
+            => value is Number && node is not Number && node.Vars.Any()
+               && node.Nodes.Any(static part => part is Powf(not Number and var @base, var exponent) && @base.IsConstant && exponent.Vars.Any()
+                   && @base.Evaled is Integer one && one == Integer.One && IsARationalOnlyRoundingMade(@base, one));
 
         /// <summary>
         /// Whether <paramref name="node"/> is a conjugate, an argument, a signum, a maximum, a minimum, an integer part or a
