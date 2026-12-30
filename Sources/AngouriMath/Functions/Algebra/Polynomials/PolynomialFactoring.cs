@@ -375,7 +375,8 @@ namespace AngouriMath.Functions
                 highest--;
             if (highest < leastDegree)
                 return false;
-            coefficients = highest == found.Length - 1 ? found : found[..(highest + 1)];
+            System.Array.Resize(ref found, highest + 1);
+            coefficients = found;
             return true;
         }
 
