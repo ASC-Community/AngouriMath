@@ -120,5 +120,34 @@ namespace AngouriMath.Tests.Algebra
             const string P = "(x-4-pi*i)*(x-1-pi)*(x-1-pi*i)", Q = "(x-2/3)*(x+3-sqrt(3))*(x+1-sqrt(2)*i)*(x-4-sqrt(2)*i)";
             Assert.Equal(3, Roots($"({P}+{Q})^2 - ({P}-{Q})^2 = 0", Domain.Real, 20).Length);
         }
+
+        /// <summary>
+        /// The real roots of a multiplied-out polynomial with <c>pi</c> or a root and <c>i</c> in its coefficients. They were found with an
+        /// imaginary part near <c>10^-198</c>, which is rounding, and left out over the reals: the first had no root at all.
+        /// </summary>
+        [Theory]
+        [InlineData("(x-1-pi)*(x-2-sqrt(2))*(x+1-sqrt(3))*(x-pi*i)*(x-1-i)", "1+pi", "2+sqrt(2)", "sqrt(3)-1")]
+        [InlineData("(x^2-pi)*(x^3-i*sqrt(2))", "sqrt(pi)", "-sqrt(pi)")]
+        [InlineData("(x-1-pi)*(x^5-i*pi*x-1)", "1+pi")]
+        [InlineData("x*(x-3)*(x-sqrt(2))*(x-2/3)*(x-1-i)*(x+2-i*sqrt(2))", "0", "3", "sqrt(2)", "2/3")]
+        [InlineData("x*(x-pi)*(x^4-i*sqrt(2)*x-1)", "0", "pi")]
+        public void ARealRootBesideOthersIsReal(string product, params string[] expected)
+        {
+            var polynomial = product.ToEntity().Expand().InnerSimplified;
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var roots = Assert.IsType<Entity.Set.FiniteSet>(polynomial.EqualTo(0).Solve("x")).Select(root => ((Complex)root.Evaled).RealPart.EDecimal.ToDouble()).ToArray();
+            Assert.Equal(expected.Length, roots.Length);
+            foreach (var root in expected)
+                Assert.Contains(roots, found => System.Math.Abs(found - ((Complex)root.ToEntity().Evaled).RealPart.EDecimal.ToDouble()) < 1e-12);
+        }
+
+        /// <summary>One whose imaginary part is small and not rounding is no real root.</summary>
+        [Fact]
+        public void ARootBesideTheRealAxisIsNotReal()
+        {
+            var polynomial = "(x-pi)*(x-1-sqrt(2)-i/10^40)*(x-3*i)".ToEntity().Expand().InnerSimplified;
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Single(Assert.IsType<Entity.Set.FiniteSet>(polynomial.EqualTo(0).Solve("x")));
+        }
     }
 }
