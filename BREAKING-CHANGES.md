@@ -42,6 +42,20 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## 2.11.10 — since 2.11.9
 
+### A polynomial equation is not answered with some of its roots
+
+**Silent.** The solver's lists of roots are counted now. A polynomial with whole numbers, fractions and `i` for coefficients has a number of different roots, and of real ones, that is known exactly. Where the answer has fewer, the others are added. An answer that has all its roots is as before.
+
+| Equation | Was (2.11.9) | Now |
+|---|---|---|
+| `((((4 - x)^2 - x)^2 - x)^2 - x)^2 - x = 0` | 14 of its 16 real roots | all 16 |
+| `(((-5 - x)^3 - x)^4 - x + 4)^2 - x = 0` | 2 of its 24 roots | all 24 |
+| `(x - 1) (x - 2) (x - 3) (x - 4) (x + 1) (x + 2) (x + 3) (x + 4) (x + 5) (x + 6) x (x^5 - 2/9) - 8/5 x = 0` | 15 of its 16 roots, without `0` | all 16 |
+
+Where two roots are the same number in the digits that are set, the equation is left unsolved. The count is not made for a degree above 64, nor with other numbers in it, such as `sqrt(2)` or `pi`.
+
+[#3238](https://github.com/asc-community/AngouriMath/issues/3238)
+
 ### Over the reals, a system's row that is real at some values of a letter only is the row at those values
 
 **Silent.** With `MathS.Settings.Codomain` at `Domain.Real`, a row such as `[a, i a]` was answered for every `a`, and is real at `a = 0` only.
@@ -57,6 +71,19 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 | `x - sqrt(a) - sqrt(b)`, `y - 1` | `[sqrt(a) + sqrt(b), 1]` | the same, provided `Im(sqrt(a)) + Im(sqrt(b)) = 0` |
 
 [#2908](https://github.com/asc-community/AngouriMath/issues/2908)
+
+### A cubic equation with a letter has its roots where its formula was 0/0
+
+**Silent.** The formula for a cubic takes a square root with either sign, and one of the two divided by 0 for some value of the letter. The other sign is taken where it serves for each such value. The solutions are written with the other sign, and are the same for the other values.
+
+| Solutions for `x`, at `a = 0` | Was (2.11.9) | Now |
+|---|---|---|
+| `x^3 + a*x - 1 = 0` | `NaN` | `1`, `-1/2 ± sqrt(3)/2 i` |
+| `x^3 + a*x^2 - 1 = 0` | `NaN` | `1`, `-1/2 ± sqrt(3)/2 i` |
+
+Still `NaN`: `x^3 + a*x + a = 0` at `a = 0`, where both signs give 0, `x^3 + a*x + b = 0` at `a = 0` for `b = 0` and for a negative `b`, and the quartic `x^4 + a*x = 1` at `a = 0`.
+
+[#3223](https://github.com/asc-community/AngouriMath/issues/3223)
 
 ---
 
