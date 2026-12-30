@@ -406,13 +406,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var orders = Conjuncts(equation.DomainConditionWithoutLogarithms(Core.Domain.Real, x))
                 .Where(part => part.ContainsNode(x) && part.Nodes.Any(node => node is GreaterOrEqualf or Greaterf or LessOrEqualf or Lessf))
                 .ToList();
-            // To a base that is a positive number the order is the logarithm's own: ln(x) (x - a) = 0 is a provided a > 0.
+            // To a base that is a positive number the order is the logarithm's own: ln(x) (x - a) = 0 is a provided a > 0. It is
+            // read at a root that is not one through the logarithm, which stays one with any other value for it.
+            var logarithms = new List<(Entity Order, Entity WithoutIt)>();
             foreach (var logarithm in equation.Nodes.OfType<Logf>().Distinct())
                 if (logarithm.ContainsNode(x) && SolutionParameters.IsAPositiveNumberOtherThanOne(logarithm.Base)
-                    && !equation.Nodes.Any(node => node is Piecewise && node.ContainsNode(logarithm))
-                    && (logarithm.Antilogarithm > Integer.Zero) is var itsOwn && !orders.Contains(itsOwn))
-                    orders.Add(itsOwn);
-            if (orders.Count == 0)
+                    && !equation.Nodes.Any(node => node is Piecewise && node.ContainsNode(logarithm)))
+                    logarithms.Add((logarithm.Antilogarithm > Integer.Zero, equation.Substitute(logarithm, Variable.CreateUnique(equation, "l"))));
+            if (orders.Count == 0 && logarithms.Count == 0)
                 return roots;
             // An order can hold through a logarithm that is not real: abs(ln(a) / 4) <= 1 does at a = -2. To a base that is a
             // positive number a logarithm is real exactly where its antilogarithm is positive. One in a branch of a piecewise
@@ -451,7 +452,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 }
                 Entity? added = null;
                 var nowhere = false;
-                foreach (var order in orders)
+                foreach (var order in orders.Concat(logarithms.Where(logarithm => !orders.Contains(logarithm.Order)
+                    && IdenticalZero.Of(logarithm.WithoutIt.Substitute(x, bare)) == IdenticalZero.Verdict.Yes).Select(logarithm => logarithm.Order)))
                 {
                     var atTheRoot = SolutionParameters.WithLogarithmsOfPowers(order.Substitute(x, bare).Replace(AsItsSquare)).InnerSimplified;
                     if (atTheRoot is Entity.Boolean { Value: var holds })

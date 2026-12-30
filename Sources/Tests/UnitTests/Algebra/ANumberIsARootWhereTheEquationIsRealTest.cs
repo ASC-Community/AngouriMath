@@ -30,7 +30,7 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("ln(x - a) * (x - 1) = 0", "1", "-3", "2")]
         [InlineData("ln(x) * (x - a) = 0", "a", "2", "-2")]
         [InlineData("ln(ln(x)) * (x - a) = 0", "a", "3", "1/2")]
-        [InlineData("ln(x) = ln(a)", "a", "2", "-2")]
+        [InlineData("(x - a)^2 * ln(x)^3 = 0", "a", "2", "-2")]
         public void WhereItIsOne(string equation, string root, string whereItIs, string whereItIsNot)
         {
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);
@@ -45,6 +45,15 @@ namespace AngouriMath.Tests.Algebra
                 return Assert.IsType<Entity.Set.FiniteSet>(roots.Substitute("a", a).InnerSimplified)
                     .Any(member => member.Evaled is Entity.Number.Complex found && (found - at).Abs() < 1e-30);
             }
+        }
+
+        /// <summary>A root that is one through the logarithm has no condition of it: ln(-2) is ln(-2).</summary>
+        [Fact]
+        public void ThroughTheLogarithm()
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            var roots = "ln(x) = ln(a)".ToEntity().Solve("x").Substitute("a", -2).InnerSimplified;
+            Assert.Equal(Entity.Number.Integer.Create(-2), Assert.Single(Assert.IsType<Entity.Set.FiniteSet>(roots)).Evaled);
         }
 
         /// <summary>A condition that holds for every value is not written, and neither is one over the complex numbers.</summary>

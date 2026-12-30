@@ -34,6 +34,12 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
     /// Gershgorin's theorem they are in the discs around <c>z_i</c> of the radius <c>n |w_i|</c>, and where no two of
     /// these meet, one is in each.
     /// </para>
+    /// <para>
+    /// With other numbers in it, as <c>pi</c> or <c>sqrt(2)</c>, a polynomial is not divided by its divisor, but the discs are
+    /// found as well: each such number is known within a bound, and what that adds to <c>|w_i|</c> is added to the radius. Where no two
+    /// discs meet, there are as many roots as the degree. The disc around a real <c>z_i</c> is its own mirror image, so for a polynomial with real
+    /// coefficients the root in it is real. Where two meet, there may be a repeated root, and nothing is said.
+    /// </para>
     /// https://github.com/asc-community/AngouriMath/issues/3238
     /// </remarks>
     internal static class CountedRoots
@@ -46,6 +52,8 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         private const int MostBits = 1 << 13;
         /// <summary>The bits after the point of the first points: e^-300 is above 2^-500, and e^300 times 2^500 is a double.</summary>
         private const int FirstBits = 500;
+        /// <summary>The most bits after the point where a coefficient is known within a bound.</summary>
+        private const int MostBitsWithinABound = 1 << 12;
 
         /// <summary>
         /// <paramref name="roots"/> with the roots of <paramref name="equation"/> that it is short of, or itself where
@@ -55,9 +63,8 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         internal static Set? Completed(FiniteSet roots, Entity equation, Variable x)
         {
             if (DegreeAtMost(equation, x) is not (>= 1 and <= MostDegree and var most) || roots.Count >= most
-                || roots.Any(root => root.Vars.Any()) || Read(equation, x) is not { } read || read.Degree < 1)
+                || roots.Any(root => root.Vars.Any()))
                 return roots;
-            var different = read.WithoutRepeatedRoots();
             var overTheReals = MathS.Settings.Codomain.Value == Core.Domain.Real;
             var found = new List<(Entity Root, Complex Value)>();
             foreach (var root in roots)
@@ -66,11 +73,23 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     return roots;
                 found.Add((root, value));
             }
-            var real = different.RealRootCount();
-            if (overTheReals ? found.Count(root => root.Value is Real) >= real : found.Count >= different.Degree)
+            List<Disc> discs;
+            if (Read(equation, x) is { } read)
+            {
+                if (read.Degree < 1)
+                    return roots;
+                var different = read.WithoutRepeatedRoots();
+                var real = different.RealRootCount();
+                if (overTheReals ? found.Count(root => root.Value is Real) >= real : found.Count >= different.Degree)
+                    return roots;
+                if (All(different, real, different.OnTheImaginaryAxis().RealRootCount()) is not { } all)
+                    return null;
+                discs = all;
+            }
+            else if (AllWithinABound(WithoutPowers(equation), x, overTheReals) is { } bounded)
+                discs = bounded;
+            else
                 return roots;
-            if (All(different, real, different.OnTheImaginaryAxis().RealRootCount()) is not { } discs)
-                return null;
 
             // Each root of the answer belongs to the nearest disc. One that is not clearly nearer to it than the next disc is, or a second one
             // for the same disc, is a number that is not a root to these digits: then the roots that were counted are the answer.
@@ -90,11 +109,11 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             var wanted = Enumerable.Range(0, discs.Count).Where(index => !overTheReals || discs[index].Im.IsZero).ToList();
             if (matched && wanted.All(index => owner[index] is not null))
                 return roots;
-            var all = matched
+            var answer = matched
                 ? roots.Concat(wanted.Where(index => owner[index] is null).Select(index => discs[index].Root)).ToSet()
                 : wanted.Select(index => owner[index] ?? discs[index].Root).ToSet();
             // Two roots can be one number to the working digits, and then a set has only one of them.
-            return all.Count >= wanted.Count ? all : null;
+            return answer.Count >= wanted.Count ? answer : null;
         }
 
         /// <summary>A root, and the numbers it is to the working digits.</summary>
@@ -170,6 +189,85 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             }
         }
 
+        /// <summary>
+        /// An expression with the roots of a product, <c>(x - pi)^2 (x^3 - 2)</c>, and each factor once.
+        /// </summary>
+        private static Entity WithoutPowers(Entity expression)
+            => expression switch
+            {
+                Minusf(var a, Integer { IsZero: true }) => WithoutPowers(a),
+                Mulf(var a, var b) => WithoutPowers(a) * WithoutPowers(b),
+                Divf(var a, var b) => WithoutPowers(a) / b,
+                Powf(var a, Integer { IsPositive: true }) => WithoutPowers(a),
+                _ => expression
+            };
+
+        /// <summary>
+        /// A polynomial known within a bound: each coefficient is as far from the one of <c>Value</c> as the one of <c>Error</c> at most.
+        /// </summary>
+        private sealed record Bounded(Polynomial Value, Polynomial Error, bool IsReal)
+        {
+            internal Bounded? Plus(Bounded other, int sign, int bits)
+                => Rounded(Value.Plus(other.Value, sign), Error.Plus(other.Error, 1), IsReal && other.IsReal, bits);
+
+            internal Bounded? Times(Bounded other, int bits)
+                => Rounded(Value.Times(other.Value),
+                    Value.Sizes().Times(other.Error).Plus(Error.Times(other.Value.Sizes()), 1).Plus(Error.Times(other.Error), 1), IsReal && other.IsReal, bits);
+
+            private static Bounded? Rounded(Polynomial value, Polynomial error, bool isReal, int bits)
+            {
+                if (error.IsZero)
+                    return value.IsShort ? new(value, error, isReal) : null;
+                var (near, off) = value.RoundedTo(bits);
+                return near.IsShort ? new(near, error.Plus(off, 1).RoundedUpTo(bits), isReal) : null;
+            }
+        }
+
+        /// <summary>
+        /// The polynomial, with each number in it that is not a fraction, or one and <c>i</c>, enclosed; or <see langword="null"/> where one is not.
+        /// </summary>
+        private static Bounded? ReadWithinABound(Entity expression, Variable x, int bits)
+        {
+            if (!expression.ContainsNode(x))
+                return Read(expression, x) is { } exact ? new(exact, Zero, exact.Im.All(c => c.IsZero)) : Enclosed(expression);
+            return expression switch
+            {
+                Variable => new(Read(x, x)!, Zero, true),
+                Sumf(var a, var b) => ReadWithinABound(a, x, bits) is { } p && ReadWithinABound(b, x, bits) is { } q ? p.Plus(q, 1, bits) : null,
+                Minusf(var a, var b) => ReadWithinABound(a, x, bits) is { } p && ReadWithinABound(b, x, bits) is { } q ? p.Plus(q, -1, bits) : null,
+                Mulf(var a, var b) => ReadWithinABound(a, x, bits) is { } p && ReadWithinABound(b, x, bits) is { } q ? p.Times(q, bits) : null,
+                Divf(var a, var b) when !b.ContainsNode(x) => ReadWithinABound(a, x, bits) is { } p && ReadWithinABound(1 / b, x, bits) is { } q ? p.Times(q, bits) : null,
+                Powf(var a, Integer { IsPositive: true } power) when power.EInteger.CompareTo(MostDegree) <= 0 => Power(ReadWithinABound(a, x, bits), power.EInteger.ToInt32Checked()),
+                _ => null
+            };
+
+            Bounded? Power(Bounded? p, int power)
+            {
+                var result = p;
+                for (var k = 1; k < power && result is not null; k++)
+                    result = result.Times(p!, bits);
+                return result;
+            }
+
+            Bounded? Enclosed(Entity number)
+            {
+                if (number.Vars.Any() || Numerics.PreciseEvaluation.Of(number, (int)(bits * 0.302) + 10) is not { IsFinite: true } enclosure
+                    || !IsReadable(enclosure.Re) || !IsReadable(enclosure.Im))
+                    return null;
+                var scale = EDecimal.FromEInteger(EInteger.One.ShiftLeft(bits));
+                var ((re, offRe), (im, offIm)) = (Scaled(enclosure.Re), Scaled(enclosure.Im));
+                return new(new(new[] { re }, new[] { im }, Big.One << bits), new(new[] { offRe + offIm }, new[] { Big.Zero }, Big.One << bits), enclosure.IsReal);
+
+                (Big Value, Big Error) Scaled(Numerics.PreciseInterval part)
+                    => part.IsZero ? (Big.Zero, Big.Zero)
+                        : (ToBig(part.Low.Multiply(scale).ToEInteger()), ToBig(part.High.Subtract(part.Low).Multiply(scale).ToEInteger()) + 2);
+                static bool IsReadable(Numerics.PreciseInterval part)
+                    => part.IsZero || part.Magnitude.CompareTo(EDecimal.Create(1, 300)) < 0 && part.Magnitude.CompareTo(EDecimal.Create(1, -300)) > 0;
+            }
+        }
+
+        private static Polynomial Zero => new(new[] { Big.Zero }, new[] { Big.Zero }, Big.One);
+
         private static Big ToBig(EInteger value) => new(value.ToBytes(true));
 
         private static EInteger ToEInteger(Big value) => EInteger.FromBytes(value.ToByteArray(), true);
@@ -232,6 +330,37 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                         im[j + k] += Re[j] * other.Im[k] + Im[j] * other.Re[k];
                     }
                 return new(re, im, denominator * other.denominator);
+            }
+
+            /// <summary>For each coefficient a number that is not below its size.</summary>
+            internal Polynomial Sizes()
+                => new(Re.Zip(Im, (a, b) => Big.Abs(a) + Big.Abs(b)).ToArray(), Re.Select(_ => Big.Zero).ToArray(), denominator);
+
+            /// <summary>The coefficients with so many bits after the point, and a bound for what that leaves out.</summary>
+            internal (Polynomial Value, Polynomial Error) RoundedTo(int bits)
+            {
+                var (re, im, off) = (new Big[Degree + 1], new Big[Degree + 1], new Big[Degree + 1]);
+                for (var k = 0; k <= Degree; k++)
+                {
+                    re[k] = Big.DivRem(Re[k] << bits, denominator, out var rest);
+                    im[k] = Big.DivRem(Im[k] << bits, denominator, out var other);
+                    off[k] = (rest.IsZero ? 0 : 1) + (other.IsZero ? 0 : 1);
+                }
+                return (new(re, im, Big.One << bits), new(off, off.Select(_ => Big.Zero).ToArray(), Big.One << bits));
+            }
+
+            /// <summary>Coefficients that are not below 0, rounded up to so many bits after the point.</summary>
+            internal Polynomial RoundedUpTo(int bits)
+                => new(Re.Select(c => c.IsZero ? c : (c << bits) / denominator + 1).ToArray(), Im, Big.One << bits);
+
+            /// <summary>
+            /// <see cref="Normal"/>, and <paramref name="error"/> times the number the polynomial is multiplied by, rounded up. Both are in whole numbers.
+            /// </summary>
+            internal (Polynomial Value, Polynomial Error) NormalWith(Polynomial error)
+            {
+                var normal = Normal();
+                var (above, below) = (normal.Re[Degree] * denominator, error.denominator * Big.Max(Big.Abs(Re[Degree]), Big.Abs(Im[Degree])));
+                return (normal, new(error.Re.Select(c => c.IsZero ? c : c * above / below + 1).ToArray(), error.Im, Big.One));
             }
 
             /// <summary>1 over a number that is not 0.</summary>
@@ -396,10 +525,68 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         }
 
         /// <summary>
-        /// The radius <c>n |w_i|</c> of the disc around each point, rounded up, with twice as many bits after the point as the points have;
-        /// or <see langword="null"/> where two discs meet.
+        /// All roots of a polynomial that has different ones only and numbers in it that are known within a bound, or <see langword="null"/> where this is not shown.
         /// </summary>
-        private static Big[]? Radii(Polynomial polynomial, (Big Re, Big Im)[] points, int bits)
+        private static List<Disc>? AllWithinABound(Entity equation, Variable x, bool realOnly)
+        {
+            var digits = MathS.Settings.DecimalPrecisionContext.Value.WithUnlimitedExponents();
+            var wanted = (int)(digits.Precision.ToInt32Checked() * 3.33) + 12;
+            for (var bits = Math.Max(FirstBits, 2 * wanted); bits <= MostBitsWithinABound; bits *= 2)
+            {
+                if (ReadWithinABound(equation, x, bits) is not { Value.Degree: >= 1 } read || read.Error.Degree > read.Value.Degree || realOnly && !read.IsReal)
+                    return null;
+                var (polynomial, error) = read.Value.NormalWith(read.Error);
+                var points = FirstPoints(polynomial).Select(point => (Re: point.Re << (bits - FirstBits), Im: point.Im << (bits - FirstBits))).ToArray();
+                Iterate(polynomial, points, bits);
+                if (read.IsReal)
+                    for (var index = 0; index < points.Length; index++)
+                        if (Big.Abs(points[index].Im) >> (bits / 2) == Big.Zero)
+                            points[index].Im = Big.Zero;
+                if (Radii(polynomial, points, bits, error) is not { } radii)
+                    continue;
+                var discs = new List<Disc>();
+                for (var index = 0; index < points.Length; index++)
+                {
+                    var (point, radius) = (points[index], radii[index]);
+                    var (onReal, onImaginary) = (Big.Abs(point.Im) << bits <= radius, Big.Abs(point.Re) << bits <= radius);
+                    // One that touches the real axis beside its point can have a root that is not real, and its mirror image is in another.
+                    if (onReal && read.IsReal && !point.Im.IsZero || !IsPrecise(point.Re) && !onImaginary || !IsPrecise(point.Im) && !onReal || radius << wanted > Big.One << (2 * bits))
+                        break;
+                    discs.Add(Written(onImaginary ? Big.Zero : point.Re, onReal ? Big.Zero : point.Im));
+                    bool IsPrecise(Big part) => radius << wanted <= Big.Abs(part) << bits;
+                }
+                if (discs.Count == points.Length)
+                    return discs;
+
+                Disc Written(Big re, Big im)
+                {
+                    // A fraction with a small denominator is tried in the equation.
+                    for (var below = 1; below <= 12; below++)
+                    {
+                        var (n, m) = (Nearest(re * below), Nearest(im * below));
+                        if (Big.Abs((n << bits) - re * below) >> (bits / 2) != Big.Zero || Big.Abs((m << bits) - im * below) >> (bits / 2) != Big.Zero)
+                            continue;
+                        var (exactRe, exactIm) = (ERational.Create(ToEInteger(n), EInteger.FromInt32(below)), ERational.Create(ToEInteger(m), EInteger.FromInt32(below)));
+                        var exact = Complex.FromExactParts(exactRe, exactIm);
+                        if (IdenticalZero.Of(equation.Substitute(x, exact)) == IdenticalZero.Verdict.Yes)
+                            return new(exact, exactRe.ToEDecimal(digits), exactIm.ToEDecimal(digits));
+                        break;
+                    }
+                    var (a, b) = (Decimal(re), Decimal(im));
+                    return new(Complex.CreateAtScalesNotOntoARational(a, b, EDecimal.Zero, EDecimal.Zero), a, b);
+                }
+                Big Nearest(Big value) => (value + (Big.One << (bits - 1))) >> bits;
+                EDecimal Decimal(Big value) => EDecimal.FromEInteger(ToEInteger(value)).Divide(EDecimal.FromEInteger(EInteger.One.ShiftLeft(bits)), digits);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The radius <c>n |w_i|</c> of the disc around each point, rounded up, with twice as many bits after the point as the points have;
+        /// or <see langword="null"/> where two discs meet. It is one for each polynomial whose coefficients are as far from these as those of
+        /// <paramref name="error"/> at most.
+        /// </summary>
+        private static Big[]? Radii(Polynomial polynomial, (Big Re, Big Im)[] points, int bits, Polynomial? error = null)
         {
             var n = points.Length;
             var radii = new Big[n];
@@ -408,6 +595,17 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 // s(z_i) times 2^(n bits), and a prod (z_i - z_j) times 2^((n - 1) bits)
                 var (a, b) = polynomial.At(points[i].Re, points[i].Im, Big.One << bits);
                 var (c, d) = (polynomial.Re[n], Big.Zero);
+                var size = a * a + b * b;
+                if (error is not null)
+                {
+                    // |s(z)| and the sum of the errors times |z|^k; and the least the leading coefficient can be.
+                    var most = Root(size + 1) + 1 + (error.At(Big.Abs(points[i].Re) + Big.Abs(points[i].Im), Big.Zero, Big.One << bits).Re << ((n - error.Degree) * bits));
+                    size = most * most;
+                    if (error.Degree == n)
+                        c -= error.Re[n];
+                    if (c.Sign <= 0)
+                        return null;
+                }
                 for (var j = 0; j < n; j++)
                     if (j != i)
                     {
@@ -418,7 +616,7 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                 if (below.IsZero)
                     return null;
                 // The square of n |w_i| 2^(2 bits), where w_i 2^bits is the quotient of the two numbers.
-                radii[i] = Root((((a * a + b * b) * n * n) << (2 * bits)) / below + 1) + 1;
+                radii[i] = Root(((size * n * n) << (2 * bits)) / below + 1) + 1;
             }
             for (var i = 0; i < n; i++)
                 for (var j = 0; j < i; j++)

@@ -66,6 +66,31 @@ namespace AngouriMath.Tests.Algebra
             AllAreRoots(Polynomial, roots);
         }
 
+        // With other numbers than fractions: 15, 4, 14 and 15 of these were given over the complex numbers.
+        [Theory]
+        [InlineData("((((4-x)^2-x)^2-x)^2-x)^2 - sqrt(2)*x", 16, 16)]
+        [InlineData("(((-5-x)^3-x)^4-x+pi)^2 - x", 24, 0)]
+        [InlineData("(x-1)*(x-2)*(x-3)*(x-4)*(x+1)*(x+2)*(x+3)*(x+4)*(x+5)*(x+6)*x*(x^5-2/9) - pi*x", 16, 12)]
+        [InlineData("(x-1)*(x-2)*(x-3)*(x-4)*(x+1)*(x+2)*(x+3)*(x+4)*(x+5)*(x+6)*x*(x^5-sqrt(2)) - 8/5*x", 16, 12)]
+        public void WithNumbersThatAreNoFractions(string polynomial, int count, int real)
+        {
+            var all = Roots(polynomial + " = 0", Domain.Complex);
+            Assert.Equal(count, all.Length);
+            AllAreRoots(polynomial, all);
+            Assert.Equal(real, all.Count(root => root.Evaled is Real));
+            if (real > 0)
+                Assert.Equal(real, Roots(polynomial + " = 0", Domain.Real).Length);
+        }
+
+        // A repeated root is no missing one.
+        [Theory]
+        [InlineData("(x - pi)^2 * (x - 1) = 0", 2)]
+        [InlineData("x^2 - 2*pi*x + pi^2 = 0", 1)]
+        [InlineData("(x^2 - 2*pi*x + pi^2)*(x^3 - x - 1) = 0", 4)]
+        [InlineData("pi*x^3 - pi*x^3 + x^2 - pi = 0", 2)]
+        public void ARepeatedRootBesideNumbersThatAreNoFractions(string equation, int count)
+            => Assert.Equal(count, Roots(equation, Domain.Complex).Length);
+
         // A list that is complete stays as it is written.
         [Theory]
         [InlineData("x^2 - 2 = 0", "{ sqrt(2), -sqrt(2) }")]
