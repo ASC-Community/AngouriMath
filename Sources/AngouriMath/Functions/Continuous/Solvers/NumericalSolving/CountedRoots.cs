@@ -552,6 +552,9 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     // One that touches the real axis beside its point can have a root that is not real, and its mirror image is in another.
                     if (onReal && read.IsReal && !point.Im.IsZero || !IsPrecise(point.Re) && !onImaginary || !IsPrecise(point.Im) && !onReal || radius << wanted > Big.One << (2 * bits))
                         break;
+                    // A disc with 0 in it: 0 where that is a root, and otherwise a smaller number, for which there are too few bits.
+                    if (onReal && onImaginary && !IsRoot(Integer.Zero))
+                        break;
                     discs.Add(Written(onImaginary ? Big.Zero : point.Re, onReal ? Big.Zero : point.Im));
                     bool IsPrecise(Big part) => radius << wanted <= Big.Abs(part) << bits;
                 }
@@ -568,13 +571,14 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                             continue;
                         var (exactRe, exactIm) = (ERational.Create(ToEInteger(n), EInteger.FromInt32(below)), ERational.Create(ToEInteger(m), EInteger.FromInt32(below)));
                         var exact = Complex.FromExactParts(exactRe, exactIm);
-                        if (IdenticalZero.Of(equation.Substitute(x, exact)) == IdenticalZero.Verdict.Yes)
+                        if (IsRoot(exact))
                             return new(exact, exactRe.ToEDecimal(digits), exactIm.ToEDecimal(digits));
                         break;
                     }
                     var (a, b) = (Decimal(re), Decimal(im));
                     return new(Complex.CreateAtScalesNotOntoARational(a, b, EDecimal.Zero, EDecimal.Zero), a, b);
                 }
+                bool IsRoot(Complex number) => equation.Substitute(x, number) is var value && value.InnerSimplified is Complex { IsZero: true } && !Entity.RestsOnARounding(value);
                 Big Nearest(Big value) => (value + (Big.One << (bits - 1))) >> bits;
                 EDecimal Decimal(Big value) => EDecimal.FromEInteger(ToEInteger(value)).Divide(EDecimal.FromEInteger(EInteger.One.ShiftLeft(bits)), digits);
             }
