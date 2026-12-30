@@ -474,6 +474,12 @@ namespace AngouriMath.Functions.Algebra
                         none = true;
                         return null;
                     }
+                    families = families.SelectMany(row => AwayFromThePoles(row, written, variables)).ToList();
+                    if (families.Count == 0)
+                    {
+                        none = true;
+                        return null;
+                    }
                     return new MatrixBuilder(families, vars.Length).ToMatrix();
                 }
                 int initVarCount = vars.Length;
@@ -672,9 +678,78 @@ namespace AngouriMath.Functions.Algebra
                 }
                 if (IsExact(row) && residuals.Any(residual => !residual.Vars.Any() && StatementSolver.IsShownNotZero(residual)))
                     return null;
-                kept.Add(WithoutConditionsItHoldsWithout(row, equations, variables, own));
+                kept.AddRange(AwayFromThePoles(WithoutConditionsItHoldsWithout(row, equations, variables, own), equations, variables));
             }
             return WithoutDecimalCopies(kept);
+        }
+
+        /// <summary>
+        /// <paramref name="row"/>, a family of solutions, without the members at which one of <paramref name="equations"/>, or an
+        /// entry of the row, has no value.
+        /// </summary>
+        /// <remarks>
+        /// A step of the elimination leaves out the poles of the equation it solves, and an unknown that is still in it can bring
+        /// one: <c>sin(x) ln(y)</c> is solved for <c>x</c> as <c>2 pi n</c>, and with <c>y = x</c> has no value at <c>n = 0</c>.
+        /// So the parameter is met with the poles of the whole system, by <see cref="SolutionParameters.AwayFromPoles"/>, as the
+        /// family of roots it is of itself. A row through more than one parameter is read by the equations that have one of them.
+        /// https://github.com/asc-community/AngouriMath/issues/3109
+        /// </remarks>
+        private static List<List<Entity>> AwayFromThePoles(List<Entity> row, List<Entity> equations, Variable[] variables)
+        {
+            var rows = new List<List<Entity>> { row };
+            if (SolutionParameters.Current is not { } scope)
+                return rows;
+            foreach (var parameter in row.SelectMany(entry => entry.Vars).Distinct().Where(name => scope.SetOf(name) is not null).ToList())
+                rows = rows.SelectMany(one => AwayFromThePolesAlong(parameter, one, equations, variables, scope)).ToList();
+            return rows;
+        }
+
+        /// <summary><see cref="AwayFromThePoles"/>, for the poles <paramref name="row"/> meets as <paramref name="parameter"/> alone runs.</summary>
+        private static IEnumerable<List<Entity>> AwayFromThePolesAlong(Variable parameter, List<Entity> row, List<Entity> equations,
+            Variable[] variables, SolutionParameters scope)
+        {
+            var unchanged = new[] { row };
+            var bare = row.Select(entry => entry is Providedf(var value, _) ? value : entry).ToList();
+            var replacements = new Dictionary<Variable, Entity>();
+            for (var index = 0; index < variables.Length; index++)
+                replacements[variables[index]] = bare[index];
+            var parts = equations.Select(equation => equation.Substitute(replacements)).Concat(bare)
+                .Where(part => part.ContainsNode(parameter) && !part.Vars.Any(name => name != parameter && scope.SetOf(name) is not null)).ToList();
+            if (parts.Count == 0)
+                return unchanged;
+            // The parameter as an unknown, whose roots are all of its values.
+            var system = Sumf.Sum(parts);
+            var unknown = Variable.CreateUnique(system, "x");
+            system = system.Substitute(parameter, unknown);
+            if (!AnalyticalEquationSolver.PartsOfTheDomainCondition(system, unknown).Any())
+                return unchanged;
+            Entity? condition = null;
+            foreach (var entry in row)
+                if (entry is Providedf(_, var predicate) && predicate.ContainsNode(parameter))
+                    condition = condition is null ? predicate : StatementSolver.Conjoined(condition, predicate);
+            var root = condition is null ? parameter : parameter.Provided(condition);
+            var pieces = SolutionParameters.AwayFromPoles(root, AnalyticalEquationSolver.PolesOf(system, unknown),
+                member => system.Substitute(unknown, member is Providedf(var at, _) ? at : member).Evaled is Complex { IsFinite: false }
+                    ? null : AnalyticalEquationSolver.WhereItHasAValue(system, unknown, member), system, unknown);
+            if (pieces.Count == 1 && pieces[0] == root)
+                return unchanged;
+            var taken = Sumf.Sum(equations) + Sumf.Sum(bare);
+            return pieces.Select(piece =>
+            {
+                // A parameter is named beside the family alone, and the system can have the name.
+                foreach (var name in piece.Vars.Where(name => name != parameter && scope.SetOf(name) is not null && taken.ContainsNode(name)).ToList())
+                    piece = piece.Substitute(name, SolutionParameters.Mint(taken + piece, name.SplitIndex() is var (prefix, _) ? prefix : name.Name, scope.SetOf(name)!));
+                var (at, where) = piece is Providedf(var value, var predicate) ? (value, predicate) : (piece, null);
+                return row.Select((entry, index) =>
+                {
+                    var written = bare[index].ContainsNode(parameter) && at != parameter ? bare[index].Substitute(parameter, at) : bare[index];
+                    if (at is not Variable && !ReferenceEquals(written, bare[index]))
+                        written = written.InnerSimplified;
+                    if (entry is Providedf(_, var own) && !own.ContainsNode(parameter))
+                        written = written.Provided(own);
+                    return where is not null && bare[index].ContainsNode(parameter) ? written.Provided(where) : written;
+                }).ToList();
+            }).ToList();
         }
 
         /// <summary>
