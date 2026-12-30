@@ -291,8 +291,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary><paramref name="expression"/> with each of its whole parameters under the first name for an index it has no other use for.</summary>
         private (Entity Named, List<(Variable Name, Set Over)> Indices) Renamed(Entity expression, List<Variable> parameters)
         {
-            // Every name in it, a bound one too.
-            var others = new HashSet<Variable>(expression.Nodes.OfType<Variable>().Where(name => !parameters.Contains(name)));
+            // A set binds a name, which its own list of names leaves out. A root can be thousands of nodes, and its list is kept.
+            var names = expression is Set ? expression.Nodes.OfType<Variable>() : expression.Vars;
+            var others = new HashSet<Variable>(names.Where(name => !parameters.Contains(name)));
             var indices = new List<(Variable Name, Set Over)>();
             // All at once: a root can be thousands of nodes, and each substitution copies it.
             var renaming = new Dictionary<Variable, Entity>();
