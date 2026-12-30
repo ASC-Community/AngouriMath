@@ -40,6 +40,94 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.11 — since 2.11.10
+
+### A system's family of solutions leaves out the members where an equation has no value
+
+**Silent.** The poles were read from the equation that is solved first, before the others were put into it.
+
+| System | Was (2.11.10) | Now |
+|---|---|---|
+| `sin(x) ln(y) = 0`, `y = x` | a row `[2 pi n_1, 2 pi n_1]`, with `ln(0)` at `n_1 = 0` | the same row, provided `not n_1 = 0` |
+
+[#3109](https://github.com/asc-community/AngouriMath/issues/3109)
+
+### A sum over no index is 0, whatever its term
+
+**Silent.** The closed form of a sum was used at `to = from - 1` as well, where the range is empty, together with the condition of the term. Where the closed form can have no value it now starts at `to = from`. Other sums are written as before.
+
+| Sum | Was (2.11.10) | Now |
+|---|---|---|
+| `sum(1/x, k, 1, n)`, simplified, at `n = 0`, `x = 0` | no value | `0` |
+| `sum(k k!, k, a, n)`, simplified, at `a = -2`, `n = -3` | no value | `0` |
+
+[#3072](https://github.com/asc-community/AngouriMath/issues/3072)
+
+### A finite sum or product of numbers can be evaluated
+
+`EvalNumerical` threw for a sum that is written out term by term where a term is not a rational number, and `Evaled` left the terms written.
+
+| Expression | Was (2.11.10) | Now |
+|---|---|---|
+| `"sum(ln(2), k, 1, 3)".EvalNumerical()` | `CannotEvalException` | `2.0794…` |
+| `"product(ln(2), k, 1, 3)".EvalNumerical()` | `CannotEvalException` | `0.3330…` |
+
+`Simplify` still gives `3 ln(2)`.
+
+### Over the reals, a root that is a number has the condition on the letters
+
+**Silent.** With `MathS.Settings.Codomain` set to the reals. Only a root with a letter in it had one. A logarithm to a base that is a positive number has its own condition too.
+
+| Equation | Was (2.11.10) | Now |
+|---|---|---|
+| `sqrt(x - a) (x + 1) = 0` | `{ a, -1 }` | `{ a, -1 provided -1 - a >= 0 }` |
+| `ln(x) (x - a) = 0` | `{ 1, a }` | `{ 1, a provided a > 0 }` |
+
+[#2956](https://github.com/asc-community/AngouriMath/issues/2956)
+
+### A polynomial with `pi` or `sqrt(2)` in it is not answered with some of its roots
+
+**Silent.** 2.11.10 counts the roots where the coefficients are fractions. Where another number is in it, each root is now found in a disc of its own, with the coefficients in intervals. The missing ones are added.
+
+| Equation | Was (2.11.10) | Now |
+|---|---|---|
+| `((((4 - x)^2 - x)^2 - x)^2 - x)^2 - sqrt(2) x = 0` | 15 of its 16 real roots | all 16 |
+| `(((-5 - x)^3 - x)^4 - x + pi)^2 - x = 0` | 4 of its 24 roots | all 24 |
+
+Nothing is added for a degree above 64, nor where the polynomial may have a repeated root.
+
+[#3238](https://github.com/asc-community/AngouriMath/issues/3238)
+
+### A polynomial with complex constants keeps its real roots over the reals
+
+**Silent.** With `MathS.Settings.Codomain` set to the reals. A root was found with an imaginary part near `10^(-198)`, which is rounding, and was left out as one that is not real.
+
+| Equation, multiplied out | Was (2.11.10) | Now |
+|---|---|---|
+| `(x - 1 - pi) (x^5 - i pi x - 1) = 0` | `{ }` | `{ 4.1415… }` |
+| `(x^2 - pi) (x^3 - i sqrt(2)) = 0` | `{ }` | `{ 1.7724…, -1.7724… }` |
+
+A constant smaller than `10^(-100)` next to the others is still rounded away.
+
+### An equation with `min` or `max` is solved for each order of the two
+
+**Silent.** Newton's method answered it, with the roots it met.
+
+| Equation | Was (2.11.10) | Now |
+|---|---|---|
+| `min(x, 10) = sqrt(x)` | `{ 0, 1 }` | `{ 0, 1, 100 }` |
+| `x^(1/3) = min(x, 10)` | `{ -1, 0, 1 }` | `{ -1, 0, 1, 1000 }` |
+| `min(x, 10) = 10`, over the reals | not solved | `[10; +oo)` |
+
+### `(x^2)^(-1/2)` in an equation is not read as `1 / x`
+
+**Silent.** It is `1 / x` or `-1 / x`.
+
+| Equation | Was (2.11.10) | Now |
+|---|---|---|
+| `(x^2)^(-1/2) x^3 = -1`, over the reals | `{ }` | `{ -1 }` |
+| the same, over the complex numbers | `{ i }` | `{ i, -1 }` |
+
 ## 2.11.10 — since 2.11.9
 
 ### A polynomial equation is not answered with some of its roots

@@ -142,7 +142,20 @@ namespace AngouriMath.Core
         /// is not. This is "not settled", not
         /// "no solution"; raise the budget to allow more.
         /// </exception>
-        public Matrix? Solve(params Variable[] vars) => EquationSolver.SolveSystem(equations, vars);
+        public Matrix? Solve(params Variable[] vars)
+        {
+            // Open here, so that the rows can say what their parameters leave out.
+            var scope = AngouriMath.Functions.Algebra.AnalyticalSolving.SolutionParameters.Open(out var opened);
+            try
+            {
+                return EquationSolver.SolveSystem(equations, vars) is { } rows ? scope.WithWhatIsLeftOut(rows) : null;
+            }
+            finally
+            {
+                if (opened)
+                    scope.Close();
+            }
+        }
 
         /// <summary>
         /// Solves the system as <see cref="Solve(Variable[])"/> does, and says what each parameter
@@ -173,7 +186,7 @@ namespace AngouriMath.Core
         /// </para>
         /// <para>
         /// A row may say where it holds, as <c>1 + t_1 provided t_1 in RR and t_1 &gt;= 0 and
-        /// t_1 &lt; 1</c> does; the set of its parameter is said here either way.
+        /// t_1 &lt; 1</c> does, or <c>2 pi n_1 provided not n_1 = 0</c>; the set of its parameter is said here either way.
         /// </para>
         /// https://github.com/asc-community/AngouriMath/issues/212
         /// </remarks>

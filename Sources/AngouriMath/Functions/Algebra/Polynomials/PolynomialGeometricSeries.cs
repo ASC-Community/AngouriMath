@@ -123,7 +123,7 @@ namespace AngouriMath.Functions
             var closed = PolynomialSummation.Simplest((constant * (Q(after) * PowerAt(ratio, after) - Q(from) * PowerAt(ratio, from))).InnerSimplified);
             // At the empty range to = from - 1 both powers are r^from, which has no value at r = 0 for from = 0.
             var nonEmpty = ratioIsANumber || from.Evaled is Integer { IsPositive: true }
-                ? PolynomialSummation.NonEmpty(from, to)
+                ? PolynomialSummation.NonEmpty(from, to, constant * polynomial)
                 : PolynomialSummation.AtLeast(to, from);
             if (ratioIsANumber)
                 return MathS.Piecewise(new[]
@@ -176,7 +176,7 @@ namespace AngouriMath.Functions
             var closed = PolynomialSummation.Simplest((constant * (T(after) - T(from))).InnerSimplified);
             var atTheEmptyRange = reversed ? Exponent(from - Integer.One) : Exponent(from);
             var range = atTheEmptyRange.Evaled is Integer { IsPositive: true }
-                ? PolynomialSummation.NonEmpty(from, to)
+                ? PolynomialSummation.NonEmpty(from, to, constant * polynomial)
                 : PolynomialSummation.AtLeast(to, from);
             return MathS.Piecewise(new[]
             {

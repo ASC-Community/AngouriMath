@@ -26,12 +26,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         private static (Entity numerator, List<(Entity den, Real pow)> denominatorMultipliers) FindFractions(Entity term, Variable x)
         {
-            // TODO: consider cases where we should NOT gather all powers in row
+            // (b^p)^q is b^(p q) for a whole q. For another it need not be: (x^2)^(-1/2) is 1 / x or -1 / x, and read as x^(-1) it
+            // left (x^2)^(-1/2) x^3 = -1 without its root -1.
             static Entity GetPower(Entity expr) =>
-                expr is Powf(var @base, var exponent) ? exponent * GetPower(@base) : 1;
+                expr is Powf(var @base, var exponent) ? exponent is Integer && @base is Powf ? exponent * GetPower(@base) : exponent : 1;
 
             static Entity GetBase(Entity expr) =>
-                expr is Powf(var @base, _) ? GetBase(@base) : expr;
+                expr is Powf(var @base, var exponent) ? exponent is Integer && @base is Powf ? GetBase(@base) : @base : expr;
 
             // We init numerator with 1, but once InnerSimplify is called, we get rid of 1 *
             var oneInfo = (numerator: (Entity)1, denominatorMultipliers: new List<(Entity den, Real pow)>());

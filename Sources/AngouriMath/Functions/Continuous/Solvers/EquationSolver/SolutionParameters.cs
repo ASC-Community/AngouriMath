@@ -185,6 +185,48 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             => set == MathS.Sets.Z || set is SetMinusf(var from, _) && from == MathS.Sets.Z || set is Intersectionf(var of, _) && of == MathS.Sets.Z;
 
         /// <summary>
+        /// The rows of <paramref name="solved"/>, each entry with a parameter that is not every whole number provided what says
+        /// so: <c>sin(x) ln(x) = 0</c>, <c>y = x</c> has the row <c>2 pi n</c> provided <c>not n = 0</c>. A row binds no name, so
+        /// with nothing said it was read as one for every whole number.
+        /// https://github.com/asc-community/AngouriMath/issues/3109
+        /// </summary>
+        internal Matrix WithWhatIsLeftOut(Matrix solved)
+        {
+            if (minted is null || !minted.Any(parameter => sets![parameter] is var set && set != MathS.Sets.Z && IsWhole(set)))
+                return solved;
+            var changed = false;
+            var rows = Enumerable.Range(0, solved.RowCount).Select(row => Enumerable.Range(0, solved.ColumnCount).Select(column =>
+            {
+                var (value, condition) = solved[row, column] is Providedf(var expression, var predicate) ? (expression, predicate) : (solved[row, column], null);
+                foreach (var parameter in WholeParametersOf(value))
+                    foreach (var part in WhatIsLeftOut(parameter, sets![parameter]))
+                        condition = condition is null ? part : StatementSolver.Conjoined(condition, part);
+                if (condition is null || solved[row, column] is Providedf(_, var already) && already == condition)
+                    return solved[row, column];
+                changed = true;
+                return value.Provided(condition);
+            }).ToList()).ToList();
+            return changed ? new MatrixBuilder(rows, solved.ColumnCount).ToMatrix() ?? solved : solved;
+
+            static IEnumerable<Entity> WhatIsLeftOut(Variable parameter, Set over)
+            {
+                switch (over)
+                {
+                    case SetMinusf(_, FiniteSet points):
+                        foreach (var point in points)
+                            yield return !parameter.EqualTo(point);
+                        break;
+                    case Intersectionf(_, Interval(var low, var lowClosed, var high, var highClosed)):
+                        if (low is Real { IsFinite: true })
+                            yield return lowClosed ? MathS.GreaterOrEqualThan(parameter, low) : MathS.GreaterThan(parameter, low);
+                        if (high is Real { IsFinite: true })
+                            yield return highClosed ? MathS.LessOrEqualThan(parameter, high) : MathS.LessThan(parameter, high);
+                        break;
+                }
+            }
+        }
+
+        /// <summary>
         /// The whole-number parameters minted in this scope, in the order they were, that
         /// <paramref name="root"/> mentions.
         /// </summary>

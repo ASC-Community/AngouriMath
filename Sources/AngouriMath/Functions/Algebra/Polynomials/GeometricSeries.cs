@@ -111,7 +111,7 @@ namespace AngouriMath.Functions
             Entity closed = constant * (PowerAt(ratio, from) - PowerAt(ratio, to + Integer.One)) / (Integer.One - ratio);
             // At the empty range to = from - 1 both powers are r^from, which has no value at r = 0 for from = 0.
             var nonEmpty = ratioIsANumber || from.Evaled is Integer { IsPositive: true }
-                ? PolynomialSummation.NonEmpty(from, to)
+                ? PolynomialSummation.NonEmpty(from, to, constant)
                 : PolynomialSummation.AtLeast(to, from);
             if (ratioIsANumber)
                 return MathS.Piecewise(new[]
@@ -179,7 +179,7 @@ namespace AngouriMath.Functions
             Entity closed = constant * (PowerOfBase(lowest) - PowerOfBase(past)) / (Integer.One - ratio);
             var atTheEmptyRange = slope > 0 ? Exponent(from) : Exponent(from - Integer.One);
             var range = atTheEmptyRange.Evaled is Integer { IsPositive: true }
-                ? PolynomialSummation.NonEmpty(from, to)
+                ? PolynomialSummation.NonEmpty(from, to, constant)
                 : PolynomialSummation.AtLeast(to, from);
             Entity constantTerms = constant * PowerOfBase(offset) * (to - from + Integer.One);
             return MathS.Piecewise(new[]

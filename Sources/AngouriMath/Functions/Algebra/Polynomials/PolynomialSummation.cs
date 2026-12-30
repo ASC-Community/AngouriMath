@@ -102,7 +102,7 @@ namespace AngouriMath.Functions
             // b >= a - 1 -- at b = a - 1 both sides are zero, and below it the range is empty
             // while the polynomial is not.
             var closed = Simplest((AtBound(to) - AtBound(from - 1)).InnerSimplified);
-            var nonEmpty = NonEmpty(from, to);
+            var nonEmpty = NonEmpty(from, to, closed);
             return MathS.Piecewise(new[]
             {
                 new Providedf(closed, nonEmpty),
@@ -126,6 +126,15 @@ namespace AngouriMath.Functions
         /// <c>n &gt;= 0</c>.
         /// </summary>
         internal static Entity NonEmpty(Entity from, Entity to) => AtLeast(to, from - Integer.One);
+
+        /// <summary>
+        /// Where a closed form that has <paramref name="carried"/> in it, from the term, is the sum. It is 0 at the empty range
+        /// <c>to = from - 1</c> too, but for where <paramref name="carried"/> has no value: <c>sum(1/x, k, 1, n)</c> is
+        /// <c>n/x</c>, and at <c>n = 0</c> it is 0 for <c>x = 0</c> as well, there being no term.
+        /// https://github.com/asc-community/AngouriMath/issues/3072
+        /// </summary>
+        internal static Entity NonEmpty(Entity from, Entity to, Entity carried)
+            => carried.DomainCondition.InnerSimplified == Entity.Boolean.True ? NonEmpty(from, to) : AtLeast(to, from);
 
         /// <summary>
         /// <c>value &gt;= bound</c>, written as a bound on the one name the two are about where their

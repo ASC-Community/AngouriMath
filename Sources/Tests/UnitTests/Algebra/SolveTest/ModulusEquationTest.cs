@@ -8,6 +8,7 @@
 using AngouriMath;
 using AngouriMath.Core;
 using AngouriMath.Extensions;
+using System.Linq;
 using Xunit;
 using static AngouriMath.Entity.Set;
 
@@ -149,6 +150,44 @@ namespace AngouriMath.Tests.Algebra
         {
             using var _ = MathS.Settings.Codomain.Set(Domain.Real);
             Assert.Equal(expected.ToEntity().InnerSimplified, equation.ToEntity().Solve("x").InnerSimplified);
+        }
+
+        /// <summary>
+        /// All roots of an equation with <c>min</c> or <c>max</c> in it, over the real and the complex numbers. Newton's method answered it, and
+        /// <c>min(x, 10) = sqrt(x)</c> was <c>{ 0, 1 }</c>.
+        /// </summary>
+        [Theory]
+        [InlineData("min(x, 10) = sqrt(x)", "0", "1", "100")]
+        [InlineData("x^(1/3) = min(x, 10)", "-1", "0", "1", "1000")]
+        [InlineData("min(x, 1/x) = 1/5", "1/5", "5")]
+        [InlineData("min(x, 3) = x^2/27", "0", "9")]
+        [InlineData("max(x^2, 3 - x) = 5", "-2", "sqrt(5)")]
+        [InlineData("min(max(x, 1), 3) = x/2", "6")]
+        [InlineData("min(x, 5) = max(x, 2)/2 + 1", "2", "8")]
+        [InlineData("max(x, 3) = 1")]
+        // A power of a power, which is not x to the product of the two: (x^2)^(-1/2) was read as 1 / x.
+        [InlineData("(x^2)^(-1/2) * x^3 = -1", "-1")]
+        [InlineData("(x^2)^(-1/2) * x^3 + x/9 + 1/2 = 0", "(1 - sqrt(163)) / 18")]
+        public void EveryRealRootOfAMinimumOrARootOfASquareIsFound(string equation, params string[] expected)
+        {
+            foreach (var codomain in new[] { Domain.Real, Domain.Complex })
+            {
+                using var _ = MathS.Settings.Codomain.Set(codomain);
+                var real = Assert.IsType<Entity.Set.FiniteSet>(equation.ToEntity().Solve("x")).Select(root => (Entity.Number.Complex)root.Evaled)
+                    .Where(root => root.ImaginaryPart.EDecimal.Abs().ToDouble() < 1e-30).Select(root => root.RealPart.EDecimal.ToDouble()).ToArray();
+                Assert.Equal(expected.Length, real.Length);
+                foreach (var root in expected)
+                    Assert.Contains(real, found => System.Math.Abs(found - ((Entity.Number.Real)root.ToEntity().Evaled).EDecimal.ToDouble()) < 1e-10);
+            }
+        }
+
+        [Theory]
+        [InlineData("min(x, 10) = 10", "[10; +oo)")]
+        [InlineData("max(x, 1) = 1", "(-oo; 1]")]
+        public void OverTheRealsAMinimumIsAConstantOnAHalfLine(string equation, string expected)
+        {
+            using var _ = MathS.Settings.Codomain.Set(Domain.Real);
+            Assert.Equal(expected.ToEntity(), equation.ToEntity().Solve("x"));
         }
     }
 }

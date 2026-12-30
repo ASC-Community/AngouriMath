@@ -233,6 +233,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             if (MathS.Settings.Codomain.Value == Core.Domain.Real && ModulusSolver.SolveOverTheReals(expr, x) is { } overTheReals)
                 return overTheReals;
 
+            // min(x, 10) = sqrt(x) went to Newton's method, which found 0 and 1 and not 100.
+            if (!compensateSolving && ModulusSolver.SolveForEachOrder(expr, x) is { } ofEachOrder)
+                return ofEachOrder;
+
             // Over the complex numbers, one with x inside a modulus, a conjugate, a real or an
             // imaginary part and outside it as well is solved in the real and imaginary parts of
             // x, exactly: x |x| = 4 is { 2 }. Asked here, of the equation as it was asked, rather

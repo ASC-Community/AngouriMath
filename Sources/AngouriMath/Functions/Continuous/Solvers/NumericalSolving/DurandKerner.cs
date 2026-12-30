@@ -317,6 +317,14 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
         private static IReadOnlyList<Complex>? Roots(EDecimal[] real, EDecimal[]? imaginary, EContext context, int separationDigits,
             (EDecimal[] Real, EDecimal[]? Imaginary, EContext Context)? refined, ref bool clustered)
         {
+            // Without a constant term 0 is a root, exactly. The iteration settles near 0, at a number whose two parts are both rounding.
+            if (real.Length > 2 && IsZeroAt(real, imaginary, 0) && !IsZeroAt(real, imaginary, 1)
+                && (refined is not var (lowReal, lowImaginary, _) || IsZeroAt(lowReal, lowImaginary, 0)))
+                return Roots(Lowered(real)!, Lowered(imaginary), context, separationDigits,
+                    refined is var (restReal, restImaginary, restContext) ? (Lowered(restReal)!, Lowered(restImaginary), restContext) : null, ref clustered) is { } rest
+                    ? rest.Prepend(Integer.Zero).ToList() : null;
+            static bool IsZeroAt(EDecimal[] re, EDecimal[]? im, int power) => re[power].IsZero && im?[power].IsZero != false;
+            static EDecimal[]? Lowered(EDecimal[]? coefficients) => coefficients?.Skip(1).ToArray();
             var exponent = ExponentOfTheRoots(real, imaginary);
             if (exponent == 0)
                 return RootsOfUnitSize(real, imaginary, context, separationDigits, refined, ref clustered);
@@ -444,6 +452,8 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     return null;
             }
 
+            // How far each approximation can still be from its root, where that is known.
+            EDecimal[]? error = null;
             if (refined is var (finerReal, finerImaginary, finer))
             {
                 // Settled again from where they are with the coefficients to the finer precision,
@@ -463,13 +473,20 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
                     case Settling.NotSettled:
                         return null;
                 }
-                var moved = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits / 2))).Multiply(radius, work);
+                var most = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits / 2))).Multiply(radius, work);
+                var settled = EDecimal.Create(EInteger.One, EInteger.FromInt32(-(digits + 2))).Multiply(radius, work);
+                error = new EDecimal[degree];
                 for (var i = 0; i < degree; i++)
-                    if (finerRe[i].Subtract(re[i], finerWork).Abs().Add(finerIm[i].Subtract(im[i], finerWork).Abs(), finerWork).CompareTo(moved) > 0)
+                {
+                    var moved = finerRe[i].Subtract(re[i], finerWork).Abs().Add(finerIm[i].Subtract(im[i], finerWork).Abs(), finerWork);
+                    if (moved.CompareTo(most) > 0)
                     {
                         clustered = true;
                         return null;
                     }
+                    // Coefficients known to so many more digits leave an error smaller by as many, and a million times that is allowed.
+                    error[i] = moved.Add(settled, work).ScaleByPowerOfTen(EInteger.FromInt32(digits - finerDigits + 6));
+                }
                 (re, im) = (finerRe, finerIm);
             }
 
@@ -478,10 +495,16 @@ namespace AngouriMath.Functions.Algebra.NumericalSolving
             for (var i = 0; i < degree; i++)
             {
                 // Only real coefficients pair a non-real root with its conjugate.
-                var imaginaryPart = imaginary is null && im[i].Abs().CompareTo(half) < 0 ? EDecimal.Zero : im[i].RoundToPrecision(context);
-                roots.Add(AsARoot(re[i].RoundToPrecision(context), imaginaryPart));
+                var imaginaryPart = imaginary is null && im[i].Abs().CompareTo(half) < 0 || IsRounding(im[i], re[i], i) ? EDecimal.Zero : im[i].RoundToPrecision(context);
+                roots.Add(AsARoot(IsRounding(re[i], im[i], i) ? EDecimal.Zero : re[i].RoundToPrecision(context), imaginaryPart));
             }
             return roots;
+
+            // A part no larger than the error, and than the last digit of the root. The root 1 + pi of a polynomial with pi and i in its coefficients
+            // came out with an imaginary part of 1.5e-198, and over the reals it was left out as one that is not real.
+            bool IsRounding(EDecimal part, EDecimal other, int index)
+                => error is not null && part.Abs().CompareTo(error[index]) <= 0
+                    && part.Abs().CompareTo(other.Abs().ScaleByPowerOfTen(EInteger.FromInt32(-digits))) <= 0;
         }
 
         /// <summary>

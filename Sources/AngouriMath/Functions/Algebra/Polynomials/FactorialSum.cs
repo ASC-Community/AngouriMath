@@ -99,7 +99,7 @@ namespace AngouriMath.Functions
                 return closed;
             return MathS.Piecewise(new[]
             {
-                new Providedf(closed, PolynomialSummation.NonEmpty(from, to)),
+                new Providedf(closed, PolynomialSummation.NonEmpty(from, to, (Q(from) * MathS.Factorial(from)).InnerSimplified)),
                 new Providedf(Integer.Zero, Entity.Boolean.True),
             }).InnerSimplified;
         }
