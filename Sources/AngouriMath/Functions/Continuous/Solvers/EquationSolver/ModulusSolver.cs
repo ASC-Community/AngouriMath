@@ -118,6 +118,48 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             };
 
         /// <summary>
+        /// The roots of an equation with a <c>min</c> or a <c>max</c> of <paramref name="x"/> in it: those of the equation with <c>a</c> for
+        /// <c>min(a, b)</c> where <c>a</c> is the smaller there, and those with <c>b</c> where <c>b</c> is. <see langword="null"/> where one of the two is
+        /// not solved by finitely many numbers.
+        /// </summary>
+        /// <remarks>
+        /// <c>min(a, b)</c> has a value for real <c>a</c> and <c>b</c> alone, so this holds over the complex numbers too.
+        /// </remarks>
+        internal static Set? SolveForEachOrder(Entity expr, Variable x)
+        {
+            var orders = expr.Nodes.Where(node => node is Minf or Maxf && node.ContainsNode(x)).Distinct().Take(MostOrders + 1).ToList();
+            if (orders.Count is 0 or > MostOrders || expr.Vars.Count != 1)
+                return null;
+            // One without another in it.
+            var ordered = orders.First(node => !node.Nodes.Skip(1).Any(inner => inner is Minf or Maxf && inner.ContainsNode(x)));
+            var (one, other) = ordered switch { Minf(var a, var b) => (a, b), Maxf(var a, var b) => (b, a), _ => (ordered, ordered) };
+            var roots = new List<Entity>();
+            foreach (var (taken, smaller, larger) in ordered is Minf ? new[] { (one, one, other), (other, other, one) } : new[] { (other, one, other), (one, other, one) })
+            {
+                if (AnalyticalEquationSolver.Solve(expr.Substitute(ordered, taken), x).InnerSimplified is not FiniteSet found || found.Any(static root => root.Vars.Any()))
+                    return null;
+                foreach (var root in found)
+                    if (AreInOrder(smaller.Substitute(x, root).Evaled, larger.Substitute(x, root).Evaled))
+                        roots.Add(root);
+            }
+            return new FiniteSet(roots);
+
+            static bool AreInOrder(Entity smaller, Entity larger)
+            {
+                if (smaller is not Complex { IsFinite: true } low || larger is not Complex { IsFinite: true } high || !IsReal(low) || !IsReal(high))
+                    return false;
+                var (a, b) = (low.RealPart.EDecimal, high.RealPart.EDecimal);
+                return a.Subtract(b).CompareTo(EDecimal.Max(EDecimal.One, a.Abs()).Multiply(Rounding)) <= 0;
+            }
+
+            static bool IsReal(Complex value)
+                => value.ImaginaryPart.EDecimal.Abs().CompareTo(EDecimal.Max(EDecimal.One, value.RealPart.EDecimal.Abs()).Multiply(Rounding)) <= 0;
+        }
+
+        private const int MostOrders = 4;
+        [ConstantField] private static readonly EDecimal Rounding = EDecimal.FromString("1E-60");
+
+        /// <summary>
         /// The real <paramref name="x"/> at which <paramref name="expr"/> is zero, where every
         /// modulus in it with <paramref name="x"/> inside is of a polynomial with real
         /// coefficients whose real roots are found; <see langword="null"/> otherwise, or where a
@@ -133,6 +175,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </remarks>
         internal static Set? SolveOverTheReals(Entity expr, Variable x)
         {
+            // min(a, b) is (a + b - |a - b|) / 2 for real a and b. min(x, 10) = sqrt(x) went to Newton's method and was answered { 0, 1 }, without 100.
+            expr = expr.Replace(node => node switch
+            {
+                Minf(var a, var b) when IsReal(a) && IsReal(b) => (a + b - new Absf(a - b)) / 2,
+                Maxf(var a, var b) when IsReal(a) && IsReal(b) => (a + b + new Absf(a - b)) / 2,
+                _ => node,
+            });
+            bool IsReal(Entity value) => TreeAnalyzer.IsRealValued(value, x);
             var moduli = new List<Entity>();
             var kinks = new List<Point>();
             foreach (var node in expr.Nodes)

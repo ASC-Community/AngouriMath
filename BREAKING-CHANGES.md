@@ -109,6 +109,25 @@ Nothing is added for a degree above 64, nor where the polynomial may have a repe
 
 A constant smaller than `10^(-100)` next to the others is still rounded away.
 
+### An equation with `min` or `max` is solved for each order of the two
+
+**Silent.** Newton's method answered it, with the roots it met.
+
+| Equation | Was (2.11.10) | Now |
+|---|---|---|
+| `min(x, 10) = sqrt(x)` | `{ 0, 1 }` | `{ 0, 1, 100 }` |
+| `x^(1/3) = min(x, 10)` | `{ -1, 0, 1 }` | `{ -1, 0, 1, 1000 }` |
+| `min(x, 10) = 10`, over the reals | not solved | `[10; +oo)` |
+
+### `(x^2)^(-1/2)` in an equation is not read as `1 / x`
+
+**Silent.** It is `1 / x` or `-1 / x`.
+
+| Equation | Was (2.11.10) | Now |
+|---|---|---|
+| `(x^2)^(-1/2) x^3 = -1`, over the reals | `{ }` | `{ -1 }` |
+| the same, over the complex numbers | `{ i }` | `{ i, -1 }` |
+
 ## 2.11.10 — since 2.11.9
 
 ### A polynomial equation is not answered with some of its roots
