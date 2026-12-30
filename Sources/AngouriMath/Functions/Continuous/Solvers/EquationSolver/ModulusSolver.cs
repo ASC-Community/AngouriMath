@@ -126,9 +126,21 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <c>min(a, b)</c> has a value for real <c>a</c> and <c>b</c> alone, so this holds over the complex numbers too.
         /// </remarks>
         internal static Set? SolveForEachOrder(Entity expr, Variable x)
+            => expr.Vars.Count == 1 && HasAnOrder(expr) ? SolvedForEachOrder(expr, x) : null;
+
+        // Apart, so that an equation without one pays for no closure.
+        private static bool HasAnOrder(Entity expr)
+        {
+            foreach (var node in expr.Nodes)
+                if (node is Minf or Maxf)
+                    return true;
+            return false;
+        }
+
+        private static Set? SolvedForEachOrder(Entity expr, Variable x)
         {
             var orders = expr.Nodes.Where(node => node is Minf or Maxf && node.ContainsNode(x)).Distinct().Take(MostOrders + 1).ToList();
-            if (orders.Count is 0 or > MostOrders || expr.Vars.Count != 1)
+            if (orders.Count is 0 or > MostOrders)
                 return null;
             // One without another in it.
             var ordered = orders.First(node => !node.Nodes.Skip(1).Any(inner => inner is Minf or Maxf && inner.ContainsNode(x)));
