@@ -40,6 +40,19 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.12 — since 2.11.11
+
+### An unsolved family of equations binds its whole number
+
+**Silent.** The answer had the letter `n_1` in it, which is no letter of the equation, and nothing said that it is any whole number.
+
+| Equation | Was (2.11.11) | Now |
+|---|---|---|
+| `sin(x + a sin(x)) = 1` | `{ x : x + a * sin(x) = pi / 2 + 2 * pi * n_1 }` | `union({ x : x + a * sin(x) = pi / 2 + 2 * pi * n }, n in ZZ)` |
+| `e^(x + a sin(x)) = 1` | `{ x : x + a * sin(x) = 2 * pi * i * n_1 }` | `union({ x : x + a * sin(x) = 2 * pi * i * n }, n in ZZ)` |
+
+---
+
 ## 2.11.11 — since 2.11.10
 
 ### A system's family of solutions leaves out the members where an equation has no value
