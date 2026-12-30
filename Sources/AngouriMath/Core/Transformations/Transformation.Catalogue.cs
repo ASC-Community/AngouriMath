@@ -1123,7 +1123,23 @@ namespace AngouriMath.Core.Transformations
             // limit stays a question rather than a wrong answer to one.
             // https://github.com/asc-community/AngouriMath/issues/1186
             protected override Entity? ApplyCore(Entity input)
-                => MathS.Settings.DowncastingEnabled.Value ? Limit(input, destination) : LimitExactly(input);
+                => !MathS.Settings.DowncastingEnabled.Value ? LimitExactly(input)
+                    : Entity.limitsBeingTaken == 0 && ConstantsThatRound.DigitsFor(input) is { } digits ? LimitWithDigits(input, digits)
+                    : Limit(input, destination);
+
+            /// <summary>The limit taken with <paramref name="digits"/> digits, for <see cref="ConstantsThatRound"/>.</summary>
+            private Entity? LimitWithDigits(Entity input, int digits)
+            {
+                Entity? limit;
+                using (MathS.Settings.DecimalPrecisionContext.Set(ConstantsThatRound.Context(digits)))
+                    limit = Limit(ConstantsThatRound.AtTheDigitsSet(input), ConstantsThatRound.AtTheDigitsSet(destination))?.InnerSimplified;
+                if (limit is null)
+                    return null;
+                limit = ConstantsThatRound.AtTheDigitsSet(limit);
+                // Such a constant beside an infinity would be read as 0 again: oo a (1 - erf(20)) simplifies to NaN.
+                return limit is not Number && limit.Nodes.Any(static node => node is Number { IsFinite: false }) && ConstantsThatRound.DigitsFor(limit) is { }
+                    ? null : limit;
+            }
 
             private Entity? Limit(Entity input, Entity at)
                 => LimitFunctional.ComputeLimit(input, variable, at, side) is { } limit

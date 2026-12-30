@@ -60,7 +60,7 @@ Where two roots are the same number in the digits that are set, the equation is 
 
 **Silent.** With `MathS.Settings.Codomain` at `Domain.Real`, a row such as `[a, i a]` was answered for every `a`, and is real at `a = 0` only.
 
-| System, each `= 0`, for `x, y` | Was (2.11.8) | Now |
+| System, each `= 0`, for `x, y` | Was (2.11.9) | Now |
 |---|---|---|
 | `x^2 + y^2`, `x - a` | `[a, -i a]`, `[a, i a]` | `[0, 0] provided a = 0` |
 | `x^2 + y^2`, `x + y - a` | `[a / (1 - i), -i a / (1 - i)]`, `[a / (1 + i), i a / (1 + i)]` | `[0, 0] provided a = 0` |
@@ -84,6 +84,24 @@ Where two roots are the same number in the digits that are set, the equation is 
 Still `NaN`: `x^3 + a*x + a = 0` at `a = 0`, where both signs give 0, `x^3 + a*x + b = 0` at `a = 0` for `b = 0` and for a negative `b`, and the quartic `x^4 + a*x = 1` at `a = 0`.
 
 [#3223](https://github.com/asc-community/AngouriMath/issues/3223)
+
+### A limit tells a constant from 1 or 0 where the digits do not
+
+**Silent.** A constant that rounds to 1, 0 or another whole number at the working digits (100) was read as that number. Such a limit is now taken with as many digits as tell the two apart, up to 2,000. These limits take longer, most of them under a second.
+
+| Input | Was (2.11.9) | Now |
+|---|---|---|
+| `limit((1 + 10^(-101))^t, t, +oo)` | `1` | `+oo` |
+| `limit((1 - 10^(-101))^t, t, +oo)` | `1` | `0` |
+| `limit(erf(20)^t, t, +oo)` | `1` | `0` |
+| `limit(t * (1 - erf(20)), t, +oo)` | `0` | `+oo` |
+| `limit((t + 1)/t * erf(20) * pi, t, +oo)` | `pi` | `erf(20) * pi` |
+| `erf(20)^t` | `1` | `erf(20)^t` |
+| `t^erf(20)`, simplified | `t` | `t^erf(20)` |
+
+As before, a constant that needs more digits is read rounded: `limit((1 + 10^(-1500))^t, t, +oo)` is `1`, and `limit(e^(-10^12) * t, t, +oo)` is `0`.
+
+[#3229](https://github.com/asc-community/AngouriMath/issues/3229)
 
 ---
 

@@ -71,7 +71,41 @@ namespace AngouriMath
                || IsARationalOnlyRoundingMade(node, value) || IsANaNOnlyLostDigitsMade(node, value)
                || IsAComparisonOfARounding(node, value) || IsAnIntegerPartAtItsBoundary(node, value)
                || IsAProductOfARoundedZero(node, value) || IsATrigonometricValueOnlyRoundingMade(node, value)
-               || IsANaNOfADivisionByARoundedZero(node, value);
+               || IsANaNOfADivisionByARoundedZero(node, value) || value is Number && HasAPowerOfARoundedOne(node);
+
+        /// <summary>
+        /// Whether <paramref name="node"/> has a power in it, with a name in its exponent, of a constant that only rounding makes 1:
+        /// <c>erf(20)^t</c> was simplified to 1, and is near 0 for <c>t = 10^200</c>.
+        /// https://github.com/asc-community/AngouriMath/issues/3229
+        /// For v3, which removes the rounding, to take out: https://github.com/asc-community/AngouriMath/issues/1498
+        /// </summary>
+        private static bool HasAPowerOfARoundedOne(Entity node)
+        {
+            // Read as HasAPartRoundedPastTheRange is, to allocate nothing: it runs on every exact shortcut.
+            switch (node)
+            {
+                case Number or Variable:
+                    return false;
+                case Powf(var @base, var exponent):
+                    return @base is not (Number or Variable) && HasAName(exponent) && !HasAName(@base) && @base.Evaled is Integer(1) one
+                           && @base.IsConstant && IsARationalOnlyRoundingMade(@base, one)
+                           || HasAPowerOfARoundedOne(@base) || HasAPowerOfARoundedOne(exponent);
+                case Sumf(var left, var right):
+                    return HasAPowerOfARoundedOne(left) || HasAPowerOfARoundedOne(right);
+                case Minusf(var left, var right):
+                    return HasAPowerOfARoundedOne(left) || HasAPowerOfARoundedOne(right);
+                case Mulf(var left, var right):
+                    return HasAPowerOfARoundedOne(left) || HasAPowerOfARoundedOne(right);
+                case Divf(var left, var right):
+                    return HasAPowerOfARoundedOne(left) || HasAPowerOfARoundedOne(right);
+                default:
+                    var children = node.DirectChildren;
+                    for (var i = 0; i < children.Count; i++)
+                        if (HasAPowerOfARoundedOne(children[i]))
+                            return true;
+                    return false;
+            }
+        }
 
         /// <summary>
         /// Whether <paramref name="node"/> is a conjugate, an argument, a signum, a maximum, a minimum, an integer part or a
