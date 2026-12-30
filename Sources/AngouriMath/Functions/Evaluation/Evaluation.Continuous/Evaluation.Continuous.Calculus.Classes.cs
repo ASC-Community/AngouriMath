@@ -423,12 +423,14 @@ namespace AngouriMath
             /// https://github.com/asc-community/AngouriMath/issues/3072
             /// </remarks>
             protected override Entity InnerSimplify(bool isExact) =>
-                Functions.IversonSum.ClosedForm(Expression, Var, From, To)
-                ?? Expanded(this, Expression, Var, From, To, static (a, b) => a + b, 0, isExact)
+                (Functions.IversonSum.ClosedForm(Expression, Var, From, To)
+                ?? Expanded(Expression, Var, From, To, static (a, b) => a + b, 0)
                 ?? Functions.UndefinedTerms.Excluded(
                     ClosedForm() ?? (Functions.BinomialIdentities.Reflected(Expression, Var, From, To) is { } reflected
                         ? New(reflected, Var, From, To).ClosedForm() : null),
-                    Expression, Var, From, To, 0)
+                    Expression, Var, From, To, 0))
+                // What stands for the sum is evaluated where the sum is: the terms of sum(ln(2), k, 1, 3) stayed written.
+                ?.InnerSimplified(isExact)
                 ?? this;
 
             private Entity? ClosedForm() =>
@@ -448,8 +450,8 @@ namespace AngouriMath
             /// enough terms, and returns null otherwise -- an unevaluated operator rather than a
             /// wrong or enormous answer.
             /// </summary>
-            internal static Entity? Expanded(Entity self, Entity expression, Entity var, Entity from, Entity to,
-                Func<Entity, Entity, Entity> combine, Entity empty, bool isExact)
+            internal static Entity? Expanded(Entity expression, Entity var, Entity from, Entity to,
+                Func<Entity, Entity, Entity> combine, Entity empty)
             {
                 if (var is not Variable index)
                     return null;
@@ -485,11 +487,12 @@ namespace AngouriMath
             /// apart with. A monomial body is what separates.
             /// </remarks>
             protected override Entity InnerSimplify(bool isExact) =>
-                Summationf.Expanded(this, Expression, Var, From, To, static (a, b) => a * b, 1, isExact)
+                (Summationf.Expanded(Expression, Var, From, To, static (a, b) => a * b, 1)
                 ?? Functions.UndefinedTerms.Excluded(
                     ClosedForm() ?? (Functions.BinomialIdentities.Reflected(Expression, Var, From, To) is { } reflected
                         ? New(reflected, Var, From, To).ClosedForm() : null),
-                    Expression, Var, From, To, 1)
+                    Expression, Var, From, To, 1))
+                ?.InnerSimplified(isExact)
                 ?? this;
 
             private Entity? ClosedForm() =>
