@@ -389,10 +389,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         internal static Set WhereTheEquationHasARealValue(Set roots, Entity equation, Variable x)
         {
             if (MathS.Settings.Codomain.Value != Core.Domain.Real || roots is not FiniteSet finite
-                || EquationSolver.IsSolvingASystem || !finite.Any(root => root.Vars.Any()))
+                || EquationSolver.IsSolvingASystem)
                 return roots;
             if (equation is Equalsf(var left, var right))
                 equation = left - right;
+            // A number is a root of an equation with names where their values let it be: -1 is one of sqrt(x - a) (x + 1) = 0
+            // for a <= -1. https://github.com/asc-community/AngouriMath/issues/2956
+            var hasNames = equation.Vars.Any(name => name != x);
+            if (!hasNames && !finite.Any(root => root.Vars.Any()))
+                return roots;
             // A logarithm's own orders are left out: log(-2, -2) is 1 over the reals, and where a logarithm to a base
             // that is not positive has a real value is read where it is inverted, not here. The orders of what is around
             // it hold the logarithm itself: sqrt(5 - ln(x)) sets 5 - ln(x) >= 0.
@@ -401,6 +406,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var orders = Conjuncts(equation.DomainConditionWithoutLogarithms(Core.Domain.Real, x))
                 .Where(part => part.ContainsNode(x) && part.Nodes.Any(node => node is GreaterOrEqualf or Greaterf or LessOrEqualf or Lessf))
                 .ToList();
+            // To a base that is a positive number the order is the logarithm's own: ln(x) (x - a) = 0 is a provided a > 0.
+            foreach (var logarithm in equation.Nodes.OfType<Logf>().Distinct())
+                if (logarithm.ContainsNode(x) && SolutionParameters.IsAPositiveNumberOtherThanOne(logarithm.Base)
+                    && !equation.Nodes.Any(node => node is Piecewise && node.ContainsNode(logarithm))
+                    && (logarithm.Antilogarithm > Integer.Zero) is var itsOwn && !orders.Contains(itsOwn))
+                    orders.Add(itsOwn);
             if (orders.Count == 0)
                 return roots;
             // An order can hold through a logarithm that is not real: abs(ln(a) / 4) <= 1 does at a = -2. To a base that is a
@@ -418,7 +429,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             var result = new List<Entity>();
             foreach (var root in finite)
             {
-                if (!root.Vars.Any())
+                if (!root.Vars.Any() && !hasNames)
                 {
                     result.Add(root);
                     continue;
@@ -428,16 +439,21 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 if (!bare.Vars.Any())
                 {
                     if (IsShownOffTheRealDomain(equation, x, bare, ref realDomain))
+                    {
                         changed = true;
-                    else
+                        continue;
+                    }
+                    if (!hasNames)
+                    {
                         result.Add(root);
-                    continue;
+                        continue;
+                    }
                 }
                 Entity? added = null;
                 var nowhere = false;
                 foreach (var order in orders)
                 {
-                    var atTheRoot = SolutionParameters.WithLogarithmsOfPowers(order.Substitute(x, bare)).InnerSimplified;
+                    var atTheRoot = SolutionParameters.WithLogarithmsOfPowers(order.Substitute(x, bare).Replace(AsItsSquare)).InnerSimplified;
                     if (atTheRoot is Entity.Boolean { Value: var holds })
                     {
                         if (holds)
@@ -466,6 +482,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 result.Add(already is null ? bare.Provided(added) : bare.Provided(Conjoined(already, added)));
             }
             return changed ? result.ToSet() : roots;
+
+            // What a root is put into: the square of a square root is what is under it, and a name less itself is 0.
+            static Entity AsItsSquare(Entity node) => node switch
+            {
+                Powf(Powf(var under, Rational { ERational: var half }), Integer(2)) when half.CompareTo(ERational.Create(1, 2)) == 0 => under,
+                Powf(Mulf(Integer(-1), Powf(var under, Rational { ERational: var half })), Integer(2)) when half.CompareTo(ERational.Create(1, 2)) == 0 => under,
+                Minusf(Variable one, var other) when one == other => Integer.Zero,
+                _ => node,
+            };
 
             static IEnumerable<Entity> Conjuncts(Entity condition)
                 => condition is Andf(var left, var right) ? Conjuncts(left).Concat(Conjuncts(right)) : new[] { condition };
