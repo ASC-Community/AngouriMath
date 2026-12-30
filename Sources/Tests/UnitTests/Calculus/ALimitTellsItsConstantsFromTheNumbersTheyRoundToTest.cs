@@ -25,6 +25,8 @@ namespace AngouriMath.Tests.Calculus
         [InlineData("(1 + 10^(-900))^t", "+oo")]
         [InlineData("(e^(10^(-120)))^t", "+oo")]
         [InlineData("(1 - 1/pi^300)^t", "0")]
+        [InlineData("(1 + 10^(-990))^t", "+oo")]
+        [InlineData("(1 - 1/3^3000)^t", "0")]
         [InlineData("erf(20)^t", "0")]
         [InlineData("tanh(200)^t", "0")]
         [InlineData("t * (1 - erf(20))", "+oo")]
@@ -46,6 +48,18 @@ namespace AngouriMath.Tests.Calculus
         [Fact]
         public void TheConstantIsInTheAnswerAsWritten()
             => Assert.Equal("erf(20) * pi", "(t + 1)/t * erf(20) * pi".Limit("t", "+oo").Stringize());
+
+        /// <summary>Nearer to 1 than 10,000 digits tell, or a positive number below every number there is: these limits were 1 and 0.</summary>
+        [Theory]
+        [InlineData("(1 + 10^(-6000))^t")]
+        [InlineData("(1 + e^(-10^20))^t")]
+        [InlineData("e^(-10^20) * t")]
+        [InlineData("t^(e^(-10^20))")]
+        public void LeftWhereNoDigitsTell(string of)
+        {
+            Assert.Contains(of.Limit("t", "+oo").Nodes, static node => node is Entity.Limitf);
+            Assert.Contains($"limit({of}, t, +oo)".ToEntity().Evaled.Nodes, static node => node is Entity.Limitf);
+        }
 
         /// <summary>The sign of a is not known, and beside the infinity 1 - erf(20) would be read as 0.</summary>
         [Fact]

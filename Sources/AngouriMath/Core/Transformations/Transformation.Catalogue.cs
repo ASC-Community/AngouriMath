@@ -1130,6 +1130,8 @@ namespace AngouriMath.Core.Transformations
             /// <summary>The limit taken with <paramref name="digits"/> digits, for <see cref="ConstantsThatRound"/>.</summary>
             private Entity? LimitWithDigits(Entity input, int digits)
             {
+                if (digits > ConstantsThatRound.MostDigits)
+                    return null;
                 Entity? limit;
                 using (MathS.Settings.DecimalPrecisionContext.Set(ConstantsThatRound.Context(digits)))
                     limit = Limit(ConstantsThatRound.AtTheDigitsSet(input), ConstantsThatRound.AtTheDigitsSet(destination))?.InnerSimplified;

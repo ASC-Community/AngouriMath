@@ -21,12 +21,15 @@ namespace AngouriMath.Functions.Algebra
     /// </summary>
     internal static class ConstantsThatRound
     {
-        /// <summary>The most digits a limit is taken with. A constant that needs more is read by its decimal as before.</summary>
-        private const int MostDigits = 2000;
+        /// <summary>The most digits a limit is taken with. With a constant that needs more it is left as written.</summary>
+        internal const int MostDigits = 10_000;
+
+        /// <summary>The most digits a constant that is not a fraction is evaluated with to tell it from the number it rounds to.</summary>
+        private const int MostDigitsOfAConstant = 2000;
 
         /// <summary>
-        /// The digits to take a limit of <paramref name="expr"/> with; <see langword="null"/> where the working ones serve, or
-        /// where more than <see cref="MostDigits"/> are needed.
+        /// The digits to take a limit of <paramref name="expr"/> with; <see langword="null"/> where the working ones serve, and a number
+        /// above <see cref="MostDigits"/> where more are needed.
         /// </summary>
         internal static int? DigitsFor(Entity expr)
         {
@@ -38,7 +41,7 @@ namespace AngouriMath.Functions.Algebra
                 if (OrdersFromTheNumberItRoundsTo(node, working) is { } orders)
                 {
                     if (orders > (MostDigits - 50) / 2)
-                        return null;
+                        return int.MaxValue;
                     // What is left of a cancellation counts as 0 below 10 to the minus half the digits.
                     digits = System.Math.Max(digits ?? working, 2 * orders + 50);
                 }
@@ -63,13 +66,16 @@ namespace AngouriMath.Functions.Algebra
             if (constant.Evaled is Rational { ERational: var value } and not Integer)
                 return value.Abs().Subtract(ERational.One) is { IsZero: false } fromOne
                        && OrdersBelowOne(fromOne.ToEDecimal(EContext.ForPrecision(5))) is var near && near >= working / 2 ? near : null;
+            // e^(-10^20) is positive, and below every number there is.
+            if (constant is Powf(var @base, _) && constant.Evaled is Integer { IsZero: true } && @base.Evaled is Real { IsPositive: true })
+                return Unreadable;
             if (constant.Evaled is not Integer whole || constant.InnerSimplified is Rational || !PolynomialSolver.ShownApartPastTheWorkingDigits(constant, whole))
                 return null;
-            for (var digits = 2 * working; digits <= MostDigits; digits *= 2)
+            for (var digits = 2 * working; digits <= MostDigitsOfAConstant; digits *= 2)
                 if (Numerics.PreciseEvaluation.Of(constant - whole, digits) is { IsFinite: true } difference
                     && EDecimal.Max(difference.Re.Mignitude, difference.Im.Mignitude) is { IsZero: false } least)
                     return System.Math.Max(OrdersBelowOne(least), 1);
-            return null;
+            return Unreadable;
         }
 
         private const int Unreadable = int.MaxValue;
