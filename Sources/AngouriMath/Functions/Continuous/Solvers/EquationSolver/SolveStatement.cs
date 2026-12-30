@@ -33,6 +33,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// <paramref name="roots"/> with those that a count of the roots of a polynomial shows to be missing. The equation is
+        /// left unsolved where there are some and they are not found. See <see cref="NumericalSolving.CountedRoots"/>.
+        /// </summary>
+        internal static Set WithTheRootsThatWereMissed(Set roots, Entity equation, Variable x)
+            => roots is FiniteSet finite ? NumericalSolving.CountedRoots.Completed(finite, equation, x) ?? Unsolved(equation, x) : roots;
+
+        /// <summary>
         /// Substitutes each root back into the equation it came from and drops the ones
         /// that do not satisfy it.
         /// </summary>
@@ -4463,7 +4470,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
                 Equalsf(var left, var right) when left is not Set && right is not Set
                     => UnsolvedWhereIndependenceIsDenied(
-                        TheRealOnesOf(WithoutSpuriousRoots(AsWritten(WhereAnIdentityHasAValue(AnalyticalEquationSolver.Solve(left - right, x), left - right, x), left - right, expr, x), left - right, x), left - right, x),
+                        TheRealOnesOf(WithTheRootsThatWereMissed(WithoutSpuriousRoots(AsWritten(WhereAnIdentityHasAValue(AnalyticalEquationSolver.Solve(left - right, x), left - right, x), left - right, expr, x), left - right, x), left - right, x), left - right, x),
                         expr, x),
 
                 Equalsf => Empty,
