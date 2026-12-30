@@ -53,6 +53,8 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ### A polynomial whose highest terms cancel is solved
 
+Over the real numbers, where the equation has `min` or `max` in it.
+
 | Equation | Was (2.11.11) | Now |
 |---|---|---|
 | `5 min(x, 7) - 2 (x + 1/2)^(2/3) = 1/3` | an `ArgumentException` | the roots 0.454... and 71.664... |
