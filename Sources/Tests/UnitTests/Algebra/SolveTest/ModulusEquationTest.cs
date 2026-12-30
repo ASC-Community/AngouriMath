@@ -165,6 +165,9 @@ namespace AngouriMath.Tests.Algebra
         [InlineData("min(max(x, 1), 3) = x/2", "6")]
         [InlineData("min(x, 5) = max(x, 2)/2 + 1", "2", "8")]
         [InlineData("max(x, 3) = 1")]
+        // The cube leaves terms of a higher degree that cancel, and a rational root was looked for over their coefficient, 0.
+        [InlineData("5*min(x, 7) - 2*(x + 1/2)^(2/3) = 1/3", "0.45441690497704396", "(8 - 1664/9 * sqrt(39)) / (-16)")]
+        [InlineData("5*min(x, 10) - 3/2*(x + 1/3)^(2/3) = 7/3", "0.79105523011958672", "(9/4 - 143/2 * sqrt(286)) / (-27/4)")]
         // A power of a power, which is not x to the product of the two: (x^2)^(-1/2) was read as 1 / x.
         [InlineData("(x^2)^(-1/2) * x^3 = -1", "-1")]
         [InlineData("(x^2)^(-1/2) * x^3 + x/9 + 1/2 = 0", "(1 - sqrt(163)) / 18")]

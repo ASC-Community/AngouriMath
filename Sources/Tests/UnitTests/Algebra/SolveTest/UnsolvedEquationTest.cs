@@ -107,7 +107,8 @@ namespace AngouriMath.Tests.Algebra.SolveTest
             using var _ = MathS.Settings.AllowNewton.Set(false);
             var answer = equation.ToEntity().Solve("x");
             Assert.False(answer.IsSetEmpty, $"{equation} answered the empty set");
-            Assert.IsType<ConditionalSet>(answer);
+            // One equation for each whole number, where a logarithm gives a family of them.
+            Assert.IsType<ConditionalSet>(answer is IndexedUnionf family ? family.Body : answer);
         }
 
         /// <summary>

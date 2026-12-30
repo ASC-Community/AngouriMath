@@ -174,5 +174,27 @@ namespace AngouriMath.Tests.Algebra
                 Assert.True(value.Abs().EDecimal.CompareTo(PeterO.Numbers.EDecimal.FromString("1e-30")) < 0, $"{root} leaves {value}");
             }
         }
+
+        // The whole number of a period was left in the answer as n_1, a letter that is not in the equation.
+        [Theory]
+        [InlineData("sin(x + a*sin(x)) = 1", "{ x : x + a * sin(x) = pi / 2 + 2 * pi * n }", "n")]
+        [InlineData("sin(x + n*sin(x)) = 1", "{ x : x + n * sin(x) = pi / 2 + 2 * pi * m }", "m")]
+        [InlineData("cos(a*x + e^x) = 0", "{ x : a * x + e ^ x = pi / 2 + 2 * pi * n or a * x + e ^ x = -pi / 2 + 2 * pi * n }", "n")]
+        [InlineData("e^(x + a*sin(x)) = 1", "{ x : x + a * sin(x) = 2 * pi * i * n }", "n")]
+        public void AnUnsolvedFamilyBindsItsWholeNumber(string equation, string body, string index)
+        {
+            var family = Assert.IsType<Set.IndexedUnionf>(equation.Solve("x"));
+            Assert.Equal(body, family.Body.Stringize());
+            Assert.Equal(index, family.Var.Stringize());
+            Assert.Equal(MathS.Sets.Z, family.Over);
+        }
+
+        // With 0 for a it is sin(x) = 1.
+        [Fact]
+        public void AMemberOfAnUnsolvedFamily()
+        {
+            var answer = Assert.IsAssignableFrom<Set>("sin(x + a*sin(x)) = 1".Solve("x").Substitute("a", 0).Evaled);
+            Assert.True(answer.TryContains("5*pi/2", out var contains) && contains);
+        }
     }
 }

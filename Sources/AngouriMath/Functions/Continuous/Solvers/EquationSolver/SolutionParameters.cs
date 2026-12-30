@@ -246,6 +246,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             => (Set)answer.Replace(node => node switch
             {
                 FiniteSet listed when listed.Any(root => WholeParametersOf(root).Count > 0) => Bind(listed),
+                // sin(x + a sin(x)) = 1 is x + a sin(x) = pi/2 + 2 pi n for a whole n, which is left unsolved.
+                ConditionalSet unsolved when WholeParametersOf(unsolved) is { Count: > 0 } parameters
+                    && Renamed(unsolved, parameters) is var (named, indices) => Indexed((Set)named, indices),
                 Intersectionf(Set left, Set right) when SetOperators.HasAFamily(left) || SetOperators.HasAFamily(right) => node.InnerSimplified,
                 // Two pieces the intersection above made finite are one set.
                 Unionf(FiniteSet, FiniteSet) => node.InnerSimplified,
@@ -285,6 +288,32 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             return slope.Evaled is Complex { IsZero: false } k && constant.Evaled is Complex c ? (k, c) : null;
         }
 
+        /// <summary><paramref name="expression"/> with each of its whole parameters under the first name for an index it has no other use for.</summary>
+        private (Entity Named, List<(Variable Name, Set Over)> Indices) Renamed(Entity expression, List<Variable> parameters)
+        {
+            // A set binds a name, which its own list of names leaves out. A root can be thousands of nodes, and its list is kept.
+            var names = expression is Set ? expression.Nodes.OfType<Variable>() : expression.Vars;
+            var others = new HashSet<Variable>(names.Where(name => !parameters.Contains(name)));
+            var indices = new List<(Variable Name, Set Over)>();
+            // All at once: a root can be thousands of nodes, and each substitution copies it.
+            var renaming = new Dictionary<Variable, Entity>();
+            foreach (var parameter in parameters)
+            {
+                var name = IndexNames.Select(MathS.Var).FirstOrDefault(candidate => !others.Contains(candidate)) ?? parameter;
+                others.Add(name);
+                renaming[parameter] = name;
+                indices.Add((name, sets![parameter]));
+            }
+            return (expression.Substitute(renaming), indices);
+        }
+
+        private static Set Indexed(Set family, List<(Variable Name, Set Over)> indices)
+        {
+            for (var level = indices.Count - 1; level >= 0; level--)
+                family = new IndexedUnionf(indices[level].Name, indices[level].Over, family);
+            return family;
+        }
+
         /// <summary>
         /// <paramref name="listed"/> as the roots with no whole parameter, united with one indexed
         /// union for the roots that bind the same names over the same sets: one level for each
@@ -304,18 +333,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     plain.Add(root);
                     continue;
                 }
-                var others = new HashSet<Variable>(root.Vars.Where(name => !parameters.Contains(name)));
-                var indices = new List<(Variable Name, Set Over)>();
-                // All at once: a root can be thousands of nodes, and each substitution copies it.
-                var renaming = new Dictionary<Variable, Entity>();
-                foreach (var parameter in parameters)
-                {
-                    var name = IndexNames.Select(MathS.Var).FirstOrDefault(candidate => !others.Contains(candidate)) ?? parameter;
-                    others.Add(name);
-                    renaming[parameter] = name;
-                    indices.Add((name, sets![parameter]));
-                }
-                var named = root.Substitute(renaming);
+                var (named, indices) = Renamed(root, parameters);
                 if (families.FindIndex(family => family.Indices.SequenceEqual(indices)) is var at and >= 0)
                     families[at].Roots.Add(named);
                 else
@@ -324,9 +342,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             Set? answer = plain.Count > 0 ? new FiniteSet(plain) : null;
             foreach (var (indices, roots) in families)
             {
-                Set family = new FiniteSet(roots);
-                for (var level = indices.Count - 1; level >= 0; level--)
-                    family = new IndexedUnionf(indices[level].Name, indices[level].Over, family);
+                var family = Indexed(new FiniteSet(roots), indices);
                 answer = answer is null ? family : new Unionf(answer, family);
             }
             return answer ?? listed;

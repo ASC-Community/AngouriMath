@@ -368,6 +368,14 @@ namespace AngouriMath.Functions
                 found[power.ToInt32Checked()] = ratio.ERational;
             }
 
+            // Terms that cancel leave 0 as their coefficient: the degree is that of the highest one left. Read as the
+            // degree of the written terms, the leading coefficient was 0, and a rational root was looked for over it.
+            var highest = found.Length - 1;
+            while (highest > 0 && found[highest].IsZero)
+                highest--;
+            if (highest < leastDegree)
+                return false;
+            System.Array.Resize(ref found, highest + 1);
             coefficients = found;
             return true;
         }
