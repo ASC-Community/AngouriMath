@@ -58,8 +58,8 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 | Sum | Was (2.11.10) | Now |
 |---|---|---|
-| `sum(1/x, k, 1, n)` at `n = 0`, `x = 0` | no value | `0` |
-| `sum(k k!, k, a, n)` at `a = -2`, `n = -3` | no value | `0` |
+| `sum(1/x, k, 1, n)`, simplified, at `n = 0`, `x = 0` | no value | `0` |
+| `sum(k k!, k, a, n)`, simplified, at `a = -2`, `n = -3` | no value | `0` |
 
 [#3072](https://github.com/asc-community/AngouriMath/issues/3072)
 
