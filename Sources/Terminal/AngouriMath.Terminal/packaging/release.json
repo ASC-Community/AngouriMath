@@ -1,8 +1,8 @@
 {
-  "version": "2.11.11",
+  "version": "2.11.12",
   "sha256": {
-    "linux-x64": "ad8bc1d509d24558b75fb09c11d809de04a9bfabcffd2bedfd9fec82384ab14d",
-    "linux-arm64": "60a9ce7df517710283cc3aa3146cc1828a6ba2feea82bfa04cd98b2dfe0064bc",
-    "linux-arm": "159bd279a8035907e82b2564214db7277f25e82175609ffe97674c93c5e30fb8"
+    "linux-x64": "2db3cb357d495a84fe8de794fec5ccf0b4db57acb77c0caa603dff7bb95de635",
+    "linux-arm64": "beaeb9acdfd3263154796a426ffbff90ba1dbc4b39518bc44f16fba91284b8fb",
+    "linux-arm": "cf70ed929e2c1d619f7107e92cfb39783a2e899a7741e7b25cae230f038d3250"
   }
 }
