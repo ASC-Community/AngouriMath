@@ -40,6 +40,35 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.13 — since 2.11.12
+
+### A limit with a constant that no digits tell from 1 or 0 is left as written
+
+**Silent.** 2.11.10 took such a limit with up to 2,000 digits. Past them it was read as rounded. Now it is taken with up to 10,000, and past
+those it is left as written. A power that is below every number the library has, such as `e^(-10^20)`, is not read as 0.
+[#3229](https://github.com/asc-community/AngouriMath/issues/3229)
+
+| Limit for `t` to `+oo` | Was (2.11.12) | Now |
+|---|---|---|
+| `(1 + 10^(-990))^t` | `1` | `+oo` |
+| `(1 - 1/3^3000)^t` | `1` | `0` |
+| `(1 + 10^(-6000))^t`, `(1 + e^(-10^20))^t` | `1` | as written |
+| `e^(-10^20) * t` | `0` | as written |
+
+### An integral that is a number too large for a decimal is that number
+
+**Silent.** `e^(10^12)` is finite, and its decimal is not: the library's decimals end at `10^100000`. `Simplify` read an integral with such a value
+as infinite. `Evaled`, which is the decimal, still does.
+[#3229](https://github.com/asc-community/AngouriMath/issues/3229)
+
+| Simplified | Was (2.11.12) | Now |
+|---|---|---|
+| `integral(e^x, x, 0, 10^12)` | `+oo` | `e ^ 1000000000000 - 1` |
+| `integral(e^x, x, 10^12, 10^13)` | `NaN` | `e ^ 10000000000000 - e ^ 1000000000000` |
+| `integral(e^x - 1/x^2, x, 0, 10^12)` | `NaN` | `-oo` |
+
+---
+
 ## 2.11.12 — since 2.11.11
 
 ### An unsolved family of equations binds its whole number
