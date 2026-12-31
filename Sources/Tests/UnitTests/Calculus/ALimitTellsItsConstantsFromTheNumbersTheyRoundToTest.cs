@@ -59,6 +59,8 @@ namespace AngouriMath.Tests.Calculus
         {
             Assert.Contains(of.Limit("t", "+oo").Nodes, static node => node is Entity.Limitf);
             Assert.Contains($"limit({of}, t, +oo)".ToEntity().Evaled.Nodes, static node => node is Entity.Limitf);
+            // Simplified, e^(-10^20) t is t / e^(10^20), whose divisor has an infinity for its decimal.
+            Assert.Contains($"limit({of}, t, +oo)".ToEntity().Simplify().Nodes, static node => node is Entity.Limitf);
         }
 
         /// <summary>The sign of a is not known, and beside the infinity 1 - erf(20) would be read as 0.</summary>

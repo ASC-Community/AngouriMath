@@ -38,7 +38,10 @@ namespace AngouriMath.Functions.Algebra
                 return null;
             int? digits = null;
             foreach (var node in expr.Nodes)
-                if (OrdersFromTheNumberItRoundsTo(node, working) is { } orders)
+                // t / e^(10^20), as t e^(-10^20) is simplified: the divisor is a number, and its decimal an infinity.
+                if (node is Divf(_, var divisor) && divisor is not (Number or Variable) && !divisor.Vars.Any() && Entity.IsOnlyTooLarge(divisor))
+                    return Unreadable;
+                else if (OrdersFromTheNumberItRoundsTo(node, working) is { } orders)
                 {
                     if (orders > (MostDigits - 50) / 2)
                         return int.MaxValue;
