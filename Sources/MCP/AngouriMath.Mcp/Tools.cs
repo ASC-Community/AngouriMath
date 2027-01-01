@@ -191,7 +191,9 @@ internal static class Tools
         Tool("am_solve",
             "Solve an equation, inequality, or a set of simultaneous constraints for one " +
             "variable. Constraints are combined, so you can narrow a solution incrementally " +
-            "(e.g. ['x^2 = 4', 'x > 0'] gives 2)." + CallEvenIfConfident,
+            "(e.g. ['x^2 = 4', 'x > 0'] gives 2). Status 'declined' means it was not solved. The " +
+            "solutions are not substituted back: do that with am_substitute and am_verify_equal " +
+            "where it matters, and read 'note', which says when some may be missing." + CallEvenIfConfident,
             Schema(new JsonObject
             {
                 ["constraints"] = new JsonObject
@@ -892,6 +894,23 @@ internal static class Tools
                 }
                 response["solutions"] = roots;
                 response["solution_count"] = finite.Count;
+
+                var notes = new List<string>();
+                var families = finite.SelectMany(root => root.Vars).Except(e.Vars).Distinct().Select(name => name.Stringize()).ToList();
+                if (families.Count > 0)
+                    notes.Add($"A solution written in {string.Join(", ", families)}, which the question does not have, is a whole " +
+                        "family: 'solution_count' counts the families.");
+                if (Analysis.IsFromANumericalSearch(finite, e, Var(variable!)))
+                    notes.Add("Decimal solutions of an equation that is not a polynomial can come from a numerical search, which " +
+                        "can miss some. 'solution_count' counts those found: do not report them as all there are.");
+                if (notes.Count > 0) response["note"] = string.Join(" ", notes);
+            }
+            else if (Analysis.IsLeftUnsolved(set))
+            {
+                // { x : abs(x - 10) = 10 - x } is the question, written as a set.
+                response["status"] = "declined";
+                response["note"] = "Not solved: 'result' still contains an equation or an inequality in " +
+                    $"'{variable}', so it says what the solutions satisfy and not what they are. Do not present it as a solution.";
             }
             else
             {

@@ -177,4 +177,31 @@ public sealed class VerdictTest
         Assert.Equal("no_difference_found", answer.Field("verification"));
         Assert.Contains("not a proof", answer.Field("verification_method"));
     }
+
+    [Theory]
+    [InlineData("abs(x - 10) = 10 - x")]
+    [InlineData("gamma(x) = 5")]
+    public void AnEquationLeftAsItWasIsNotSolved(string equation)
+    {
+        var answer = Ask("am_solve", new { constraints = new[] { equation }, variable = "x" });
+        Assert.Equal("declined", answer.Field("status"));
+        Assert.Contains("Not solved", answer.Field("note"));
+    }
+
+    [Theory]
+    [InlineData("x^2 > 4")]
+    [InlineData("x / x = 1")]
+    [InlineData("x^5 - x - 1 = 0")]
+    [InlineData("sin(x) = 1 / 2")]
+    [InlineData("x^2 = a^2")]
+    public void AnAnsweredEquationIsStillSolved(string equation) =>
+        Assert.Equal("solved", Ask("am_solve", new { constraints = new[] { equation }, variable = "x" }).Field("status"));
+
+    // sin(x) = x has infinitely many complex solutions, and a search finds a few.
+    [Fact]
+    public void SolutionsFromASearchAreNotCalledAllOfThem()
+    {
+        Assert.Contains("can miss some", Ask("am_solve", new { constraints = new[] { "sin(x) = x" }, variable = "x" }).Field("note"));
+        Assert.Null(Ask("am_solve", new { constraints = new[] { "x^5 - x - 1 = 0" }, variable = "x" })["note"]);
+    }
 }

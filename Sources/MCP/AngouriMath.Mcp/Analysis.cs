@@ -147,6 +147,35 @@ internal static class Analysis
         }
     }
 
+    /// <summary>
+    /// Whether a set of solutions still asks the question: a condition in it is an equation or an
+    /// inequality in its own variable other than that variable against a bound.
+    /// </summary>
+    public static bool IsLeftUnsolved(Set solutions)
+    {
+        return solutions.Nodes.OfType<Set.ConditionalSet>().Any(set => set.Var is Variable variable && Asks(set.Predicate, variable));
+
+        static bool Asks(Entity predicate, Variable variable) => predicate switch
+        {
+            Andf(var left, var right) => Asks(left, variable) || Asks(right, variable),
+            Orf(var left, var right) => Asks(left, variable) || Asks(right, variable),
+            ComparisonSign => (predicate.DirectChildren[0], predicate.DirectChildren[1]) is var (left, right)
+                && !(left == variable && !right.Vars.Contains(variable)) && !(right == variable && !left.Vars.Contains(variable))
+                && predicate.Vars.Contains(variable),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Whether the solutions are decimals of an equation that is not a polynomial in the variable.
+    /// Those come from a search from a grid of starting points, and not from a rule that has all of them.
+    /// </summary>
+    public static bool IsFromANumericalSearch(Set.FiniteSet solutions, Entity question, Variable variable) =>
+        solutions.Any(root => root.Nodes.Any(IsADecimal) && !question.Nodes.Any(IsADecimal))
+        && question.Nodes.OfType<Equalsf>().Any(equation => !MathS.TryPolynomial(equation.Left - equation.Right, variable, out _));
+
+    private static bool IsADecimal(Entity node) => node is Number.Complex { RealPart: not Number.Rational } or Number.Complex { ImaginaryPart: not Number.Rational };
+
     /// <summary>Force an expression to be real-valued: anything complex becomes NaN.</summary>
     public static Entity AsReal(Entity e) =>
         e.Replace(node => node.WithCodomain(Domain.Real));
