@@ -1,0 +1,139 @@
+//
+// Copyright (c) 2019-2027 Angouri.
+// AngouriMath is licensed under MIT.
+// Details: https://github.com/asc-community/AngouriMath/blob/master/LICENSE.md.
+// Website: https://am.angouri.org.
+//
+
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace AngouriMath.Mcp.Tests;
+
+/// <summary>
+/// A verdict says what was shown. "Equal" is an exact result with its conditions named, "not equal"
+/// comes with a point, and everything else is neither.
+/// </summary>
+public sealed class VerdictTest
+{
+    private static JsonObject Ask(string tool, object arguments) => Mcp.Call(tool, JsonSerializer.Serialize(arguments));
+
+    private static JsonObject Verify(string left, string right) => Ask("am_verify_equal", new { left, right });
+
+    private static string[] Listed(JsonNode? array) => [.. array!.AsArray().Select(item => item!.ToString())];
+
+    // Each differs on a part of the real line, or by less than a tolerance.
+    [Theory]
+    [InlineData("abs(x - 10)", "10 - x")]
+    [InlineData("sqrt(x^2)", "x")]
+    [InlineData("sgn(x - 100)", "-1")]
+    [InlineData("ln(x^2)", "2 * ln(x)")]
+    [InlineData("arctan(x) + arctan(1 / x)", "pi / 2")]
+    [InlineData("sqrt(x * y)", "sqrt(x) * sqrt(y)")]
+    [InlineData("piecewise(x provided x > 50, 0 provided x <= 50)", "0")]
+    [InlineData("floor(x) + floor(-x)", "-1")]
+    [InlineData("x", "x + 1 / 10^30")]
+    [InlineData("sin(x)", "sin(x) + 10^(-40)")]
+    [InlineData("e^(pi * sqrt(163))", "262537412640768744")]
+    [InlineData("e^(-10^7 * x)", "0")]
+    public void UnequalIsSaidWithAPoint(string left, string right)
+    {
+        var answer = Verify(left, right);
+        Assert.Equal("solved", answer.Field("status"));
+        Assert.Equal("not_equal", answer.Field("verdict"));
+        Assert.False((bool?)answer["equal"]);
+        Assert.NotNull(answer["witness"]);
+        Assert.NotEqual("0", answer["values_at_witness"]!.AsObject().Field("difference"));
+    }
+
+    [Fact]
+    public void RationalNumbersAreComparedExactly() =>
+        Assert.Equal("-1/1000000000000000000000000000000", Verify("x", "x + 1 / 10^30")["values_at_witness"]!.AsObject().Field("difference"));
+
+    [Theory]
+    [InlineData("x / x", "1", "not x = 0")]
+    [InlineData("(x^2 - 1) / (x - 1)", "x + 1", "not x = 1")]
+    [InlineData("x provided x > 5", "x", "x > 5")]
+    public void EqualNamesItsCondition(string left, string right, string condition)
+    {
+        foreach (var answer in new[] { Verify(left, right), Verify(right, left) })
+        {
+            Assert.True((bool?)answer["equal"]);
+            Assert.Equal("equal_under_conditions", answer.Field("verdict"));
+            Assert.Contains(condition, Listed(answer["conditions"]));
+        }
+    }
+
+    // The condition is the same on both sides, or there is none.
+    [Theory]
+    [InlineData("(x + 1)^2", "x^2 + 2 * x + 1")]
+    [InlineData("1 / x + 1 / x", "2 / x")]
+    [InlineData("sin(x)^2 + cos(x)^2", "1")]
+    public void EqualWithoutAConditionNamesNone(string left, string right)
+    {
+        var answer = Verify(left, right);
+        Assert.True((bool?)answer["equal"]);
+        Assert.Equal("equal", answer.Field("verdict"));
+        Assert.Empty(answer["conditions"]!.AsArray());
+    }
+
+    // True over the reals, and the library does not simplify the difference to 0.
+    [Theory]
+    [InlineData("sqrt(x^2)", "abs(x)")]
+    [InlineData("erf(x) + erfc(x)", "1")]
+    public void AgreementAtPointsIsNotCalledEqual(string left, string right)
+    {
+        var answer = Verify(left, right);
+        Assert.Equal("inconclusive", answer.Field("status"));
+        Assert.Equal("no_difference_found", answer.Field("verdict"));
+        Assert.Null(answer["equal"]);
+        Assert.True((int?)answer["points_agreeing"] >= 20);
+        Assert.Contains("NOT a proof", answer.Field("note"));
+    }
+
+    [Theory]
+    [InlineData("1 / 0", "1 / 0")]
+    [InlineData("x provided x > 5", "x provided x < 3")]
+    public void NothingIsSaidWhereBothNeverHaveAValue(string left, string right)
+    {
+        var answer = Verify(left, right);
+        Assert.Equal("unknown", answer.Field("verdict"));
+        Assert.Null(answer["equal"]);
+    }
+
+    [Theory]
+    [InlineData("sqrt(x^2)", "x")]
+    [InlineData("abs(x - 10)", "10 - x")]
+    public void AStepThatHoldsOnlyInARegionIsNotSound(string from, string to)
+    {
+        var answer = Ask("am_check_steps", new { steps = new[] { from, to } });
+        Assert.False((bool?)answer["all_steps_valid"]);
+        Assert.Equal(1, (int?)answer["first_invalid_step"]);
+        Assert.NotNull(answer["steps"]![0]!["witness"]);
+    }
+
+    [Fact]
+    public void AStepNamesTheConditionItNeeds()
+    {
+        var dropped = Ask("am_check_steps", new { steps = new[] { "x provided x > 5", "x" } });
+        Assert.True((bool?)dropped["all_steps_valid"]);
+        Assert.Contains("x > 5", Listed(dropped["conditions"]));
+        Assert.Null(dropped["steps"]![0]!["conditions_added_by_the_step"]);
+
+        // The other way round the step loses the values up to 5.
+        var added = Ask("am_check_steps", new { steps = new[] { "x", "x provided x > 5" } });
+        Assert.Contains("x > 5", Listed(added["conditions"]));
+        Assert.Contains("x > 5", Listed(added["steps"]![0]!["conditions_added_by_the_step"]));
+    }
+
+    [Fact]
+    public void AStepThatIsNotShownIsListed()
+    {
+        var answer = Ask("am_check_steps", new { steps = new[] { "2 * sqrt(x^2)", "sqrt(x^2) + sqrt(x^2)", "sqrt(x^2) + abs(x)" } });
+        Assert.Equal("inconclusive", answer.Field("status"));
+        Assert.Null(answer["all_steps_valid"]);
+        Assert.Null(answer["first_invalid_step"]);
+        Assert.Equal(["2"], Listed(answer["unproved_steps"]));
+    }
+}

@@ -114,7 +114,7 @@ internal static class Tools
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> OwnComputations = new Dictionary<string, string>
     {
-        ["am_verify_equal"] = "whether two expressions are equal, by simplifying their difference and by sampling it",
+        ["am_verify_equal"] = "whether two expressions are equal: shown by simplifying their difference to 0, refuted by a point, or neither",
         ["am_check_steps"] = "whether each step of a derivation follows from the one before",
         ["am_domain_check"] = "where an expression is undefined or leaves the real line, by sampling",
         ["am_eigenvalues"] = "a matrix's eigenvalues, as the roots of its characteristic polynomial",
@@ -268,10 +268,12 @@ internal static class Tools
             }, "expression")),
 
         Tool("am_verify_equal",
-            "Check whether two expressions are mathematically equal. Use this to check your " +
-            "OWN algebra: give it your hand-derived form and the original, and it will tell " +
-            "you if you changed the meaning. Tries exact simplification first, then falls " +
-            "back to numeric sampling.",
+            "Check whether two expressions are equal for real variables. Use this to check your " +
+            "OWN algebra: give it your hand-derived form and the original. 'equal' is true only " +
+            "where their difference simplified to 0, and 'conditions' then names where that " +
+            "holds, e.g. 'not x = 0' for x/x against 1. It is false only with a 'witness', a " +
+            "point where they differ. It is null otherwise: 'no_difference_found' in 'verdict' " +
+            "means that they agreed at every point tried, which is not a proof.",
             Schema(new JsonObject
             {
                 ["left"] = Str("First expression."),
@@ -362,7 +364,10 @@ internal static class Tools
             "Check a chain of working step by step and report WHICH step broke. Use this to " +
             "present a derivation: write out your steps, have them checked, then explain " +
             "them. AngouriMath cannot generate a derivation — but you can, and this makes " +
-            "yours trustworthy. Each consecutive pair must be mathematically equal.",
+            "yours checkable. A step is sound if it holds wherever the line before it has a " +
+            "value, or under the 'conditions' named. 'all_steps_valid' is false where a step is " +
+            "refuted by a point, and null where none is and 'unproved_steps' lists some that were " +
+            "not shown either.",
             Schema(new JsonObject
             {
                 ["steps"] = new JsonObject
@@ -1165,114 +1170,104 @@ internal static class Tools
         if (!TryParse(S(args, "right"), "right", false, out var right, out var rw, out var re))
             return re!;
 
-        return FromOutcome(Guard.Run(() =>
+        return FromOutcome(Guard.Run(() => Comparison.Of(left, right), Guard.DefaultTimeoutMs + Comparison.Milliseconds), comparison =>
         {
-            // Exact first: if the difference reduces to zero, that settles it. The zero test
-            // has to look through any `provided` guard — the difference of two equal
-            // expressions is routinely "0 provided x > 0", which is still zero.
-            var difference = Catalogue.Simplify.Apply(left - right);
-            var exactlyZero = Numeric.IsZero(difference);
-
-            bool? numerically = null;
-            bool? wholeLine = null;
-
-            // Trust, then verify the verifier. The exact path believes Simplify, and Simplify
-            // can be unsound: it reduces sqrt(x^2) to x, so `sqrt(x^2) = x` comes back
-            // "exact: difference simplified to 0" — while the library's own evaluator gives
-            // sqrt(x^2) = 2 at x = -2. Sampling the ORIGINAL sides across the real line
-            // catches a bad simplification, because it never goes through one.
-            bool? conflict = null;
-            if (exactlyZero)
-            {
-                try
-                {
-                    var direct = Numeric.Equal(left, right,
-                        ["-3.1", "-1.7", "-0.4", "0.8", "2.6"]);
-                    if (direct == false) conflict = true;
-                }
-                catch { /* no counter-evidence available */ }
-            }
-
-            if (!exactlyZero)
-            {
-                // Evaluate the DIFFERENCE rather than the two sides. Simplify has already
-                // collapsed any unevaluated derivative(…) or integral(…) node in the
-                // difference, whereas the raw sides may still contain one — and an
-                // unevaluated node is not numerically evaluable, so comparing the sides
-                // directly returns "inconclusive" for inputs that are in fact decidable.
-                // The sides still give the tolerance its scale: against 0 alone, x / 10^9
-                // and 2 * x / 10^9 were equal.
-                try { numerically = Numeric.DifferenceVanishes(difference, left, right); }
-                catch { numerically = null; }
-
-                // The positive-real points above cannot see a disagreement that only occurs
-                // on the negatives (abs(x) vs x, say). A second pass across the whole real
-                // line catches that.
-                if (numerically == true)
-                {
-                    try
-                    {
-                        wholeLine = Numeric.DifferenceVanishes(difference, left, right,
-                            ["-3.1", "-1.7", "-0.4", "0.8", "2.6"]);
-                    }
-                    catch { wholeLine = null; }
-                }
-            }
-
-            return (difference, exactlyZero, numerically, wholeLine, conflict);
-        }), r =>
-        {
-            var equal = r.exactlyZero || r.numerically == true;
-            // Inconclusive is reported as null, never as false: "we could not check" is not
-            // the same claim as "they differ", and a caller acting on a bare false would be
-            // acting on something the server never established.
-            var conclusive = r.exactlyZero || r.numerically is not null;
-
             var response = new JsonObject
             {
-                ["status"] = conclusive ? "solved" : "inconclusive",
-                ["equal"] = conclusive ? equal : null,
-                ["method"] = r.exactlyZero
-                    ? "exact: left - right simplified to 0"
-                    : r.numerically is null
-                        ? "inconclusive: neither side could be evaluated at any sample point"
-                        : "numeric: sampled at five positive real points, relative tolerance 1e-6",
-                ["difference"] = r.difference.Stringize(),
-                ["left_parsed"] = left.Stringize(),
-                ["right_parsed"] = right.Stringize(),
-                ["note"] = equal
-                    ? "The two expressions agree."
-                    : r.numerically is null
-                        ? "Could not establish equality either way. Not proof of inequality."
-                        : "The expressions differ. Check 'difference' to see by how much.",
-                ["warnings"] = Warn([.. lw, .. rw]),
+                ["status"] = comparison.Verdict switch
+                {
+                    Verdict.NotEqual when comparison.SimplifiedToZero => "conflict",
+                    Verdict.Equal or Verdict.NotEqual => "solved",
+                    _ => "inconclusive",
+                },
             };
-
-            if (r.conflict == true)
+            Describe(response, comparison);
+            response["left_parsed"] = left.Stringize();
+            response["right_parsed"] = right.Stringize();
+            response["note"] = comparison.Verdict switch
             {
-                response["status"] = "conflict";
-                response["equal"] = false;
-                response["conflict"] = true;
-                response["note"] =
-                    "Symbolic simplification says these are equal, but evaluating the two " +
-                    "sides directly disagrees at sampled points on the real line. The " +
-                    "direct evaluation is the more trustworthy of the two, since it does " +
-                    "not pass through a rewrite. Treat them as NOT equal, and treat the " +
-                    "simplification as suspect — sqrt(x^2) reducing to x rather than abs(x) " +
-                    "is a known instance.";
-            }
-            else if (equal && r.wholeLine == false)
-            {
-                response["equal_only_on_positive_reals"] = true;
-                response["note"] =
-                    "The expressions agree for positive real inputs but disagree elsewhere " +
-                    "on the real line — the usual cause is a logarithm, square root or " +
-                    "absolute value. Treat them as equal only if your domain is restricted " +
-                    "to the positives.";
-            }
-
+                Verdict.Equal when comparison.Conditions.Count == 0 => "The two expressions are equal, and no condition of one is missing in the other.",
+                Verdict.Equal =>
+                    "The two expressions agree wherever both have a value, which is where 'conditions' " +
+                    "hold. Name the conditions when you repeat this.",
+                Verdict.NotEqual when comparison.SimplifiedToZero =>
+                    "Symbolic simplification says these are equal, and evaluating the two sides at " +
+                    "'witness' says they are not. The direct evaluation is the more trustworthy of the " +
+                    "two, since it does not pass through a rewrite. Treat them as NOT equal, and treat " +
+                    "the simplification as suspect.",
+                Verdict.NotEqual =>
+                    "The expressions differ at 'witness', where both have a value." +
+                    (comparison.AgreesOnPositives
+                        ? " No difference was found at positive inputs — the usual cause is a logarithm, " +
+                          "square root or absolute value. If your domain is the positive numbers, this " +
+                          "is not a refutation there, and not a proof either."
+                        : "") +
+                    (comparison.Witness is { IsSlight: true }
+                        ? " By less than a millionth of their size, so if one side is a rounded decimal, ask " +
+                          "am_compare_numeric how good it is."
+                        : ""),
+                Verdict.NoDifferenceFound =>
+                    $"NOT a proof: no difference was found at {comparison.PointsAgreeing} real points, and " +
+                    "the difference did not simplify to 0. Do not report the two as equal on this alone." +
+                    (comparison.ComplexWitness is null ? ""
+                        : " They differ at the complex point 'differs_at_complex', so they are not equal for complex values."),
+                _ => "Could not establish equality either way. Not proof of inequality.",
+            };
+            response["warnings"] = Warn([.. lw, .. rw]);
             return response;
         });
+    }
+
+    /// <summary>What a comparison showed, in the fields every tool that makes one answers with.</summary>
+    private static void Describe(JsonObject response, Comparison comparison)
+    {
+        // Null where nothing was settled: "no difference found" is not "equal", and "we could not
+        // check" is not "they differ".
+        response["equal"] = comparison.Verdict switch { Verdict.Equal => true, Verdict.NotEqual => false, _ => null };
+        response["verdict"] = comparison.Verdict switch
+        {
+            Verdict.Equal => comparison.Conditions.Count == 0 ? "equal" : "equal_under_conditions",
+            Verdict.NotEqual => "not_equal",
+            Verdict.NoDifferenceFound => "no_difference_found",
+            _ => "unknown",
+        };
+        response["method"] = comparison.Verdict switch
+        {
+            Verdict.Equal => "exact: left - right simplified to 0",
+            Verdict.NotEqual => "numeric: the two sides have different values at 'witness'",
+            Verdict.NoDifferenceFound => $"numeric: sampled at {comparison.PointsAgreeing} real points, which is not a proof",
+            _ => comparison.PointsUndecided > 0
+                ? "inconclusive: the digits known of the two sides do not tell them apart or together"
+                : "inconclusive: no point was found where both sides could be evaluated",
+        };
+        response["difference"] = comparison.Difference.Stringize();
+        response["points_agreeing"] = comparison.PointsAgreeing;
+
+        response["conditions"] = Written(comparison.Conditions);
+
+        response["witness"] = comparison.Witness is { } witness ? Point(witness.At) : null;
+        if (comparison.Witness is { } at)
+            response["values_at_witness"] = new JsonObject
+            {
+                ["left"] = at.Left,
+                ["right"] = at.Right,
+                ["difference"] = at.Difference,
+            };
+        if (comparison.ComplexWitness is { } complex) response["differs_at_complex"] = Point(complex.At);
+        if (comparison.OneSided is { } point) response["one_side_has_no_value_at"] = Point(point);
+        if (comparison.Verdict == Verdict.NotEqual && comparison.SimplifiedToZero) response["conflict"] = true;
+        if (comparison.Verdict == Verdict.NotEqual && comparison.AgreesOnPositives) response["equal_only_on_positive_reals"] = true;
+    }
+
+    private static JsonArray Written(IEnumerable<Entity> conditions) =>
+        [.. conditions.Select(condition => (JsonNode)condition.Stringize())];
+
+    private static JsonObject Point(IReadOnlyDictionary<Variable, Entity> point)
+    {
+        var written = new JsonObject();
+        foreach (var (variable, value) in point.OrderBy(pair => pair.Key.Name, StringComparer.Ordinal))
+            written[variable.Name] = value.Stringize();
+        return written;
     }
 
     private static JsonObject AreEqual(JsonObject args)
@@ -1489,37 +1484,65 @@ internal static class Tools
             warnings.AddRange(w);
         }
 
-        return FromOutcome(Guard.Run(() => Analysis.CheckSteps(steps)), checks =>
+        return FromOutcome(Guard.Run(() => Analysis.CheckSteps(steps), Guard.DefaultTimeoutMs + Comparison.Milliseconds), checks =>
         {
             var rows = new JsonArray();
+            var unproved = new JsonArray();
             int? firstBad = null;
 
             foreach (var check in checks)
             {
-                rows.Add(new JsonObject
+                var comparison = check.Comparison;
+                var row = new JsonObject
                 {
                     ["step"] = check.Index,
                     ["from"] = check.From,
                     ["to"] = check.To,
-                    ["equal"] = check.Equal,
-                    ["method"] = check.Method,
-                    ["difference"] = check.Difference,
-                });
-                if (firstBad is null && check.Equal == false) firstBad = check.Index;
+                };
+                Describe(row, comparison);
+                row["method"] = comparison.Verdict switch
+                {
+                    Verdict.Equal => "exact",
+                    Verdict.Unknown => "inconclusive",
+                    _ => "numeric",
+                };
+                if (comparison.Verdict == Verdict.Equal) row["difference"] = null;
+                // A condition of the line written last is one the step brings in: the line before it
+                // has a value where this one has none.
+                if (comparison.ConditionsOfTheRight.Count > 0)
+                    row["conditions_added_by_the_step"] = Written(comparison.ConditionsOfTheRight);
+                rows.Add(row);
+
+                if (firstBad is null && comparison.Verdict == Verdict.NotEqual) firstBad = check.Index;
+                if (comparison.Verdict is Verdict.NoDifferenceFound or Verdict.Unknown) unproved.Add(check.Index);
             }
+
+            var conditions = Written(checks.SelectMany(check => check.Comparison.Conditions).Distinct());
 
             var response = new JsonObject
             {
-                ["status"] = "solved",
-                ["all_steps_valid"] = firstBad is null,
+                ["status"] = firstBad is null && unproved.Count > 0 ? "inconclusive" : "solved",
+                // Null where no step was refuted and one was not shown either.
+                ["all_steps_valid"] = firstBad is not null ? false : unproved.Count > 0 ? null : true,
                 ["first_invalid_step"] = firstBad,
                 ["steps"] = rows,
-                ["note"] = firstBad is null
-                    ? "Every step preserves the value. The working is sound — note this " +
-                      "checks equality, not whether the steps are the clearest route."
-                    : $"Step {firstBad} changes the value. Everything before it is sound, " +
-                      "so the error is introduced exactly there.",
+                ["note"] = firstBad is not null
+                    ? $"Step {firstBad} changes the value: see its 'witness'." +
+                      (checks.Take(firstBad.Value - 1).All(check => check.Comparison.Verdict == Verdict.Equal)
+                          ? " Everything before it holds, so the error is introduced exactly there."
+                          : " A step before it is not shown, see 'unproved_steps', so the error may be earlier.")
+                    : unproved.Count > 0
+                        ? "No step was found to change the value, and that is NOT a proof of the working: " +
+                          "of the steps in 'unproved_steps' it is only known that no difference was " +
+                          "found at the points tried, if any could be. Write such a step out further."
+                        : conditions.Count > 0
+                            ? "Every step holds where 'conditions' do, and where one fails a line of the " +
+                              "working has no value. Name the conditions with the result."
+                            : "Every step preserves the value. The working is sound — note this " +
+                              "checks equality, not whether the steps are the clearest route.",
             };
+            response["unproved_steps"] = unproved;
+            response["conditions"] = conditions;
             if (warnings.Count > 0) response["warnings"] = Warn(warnings);
             return response;
         });

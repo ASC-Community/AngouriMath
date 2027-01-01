@@ -151,12 +151,11 @@ internal static class Analysis
     public static Entity AsReal(Entity e) =>
         e.Replace(node => node.WithCodomain(Domain.Real));
 
-    public sealed record StepCheck(
-        int Index, string From, string To, bool? Equal, string Method, string? Difference);
+    public sealed record StepCheck(int Index, string From, string To, Comparison Comparison);
 
     /// <summary>
-    /// Check a chain of working, one step at a time, and report the first step that changes
-    /// the value.
+    /// Check a chain of working, one step at a time, and say of each what was shown: that it holds
+    /// and under which conditions, a point where it changes the value, or neither.
     ///
     /// This is the useful form of "show me the steps". The library cannot produce a
     /// derivation — but a model is perfectly good at PROPOSING one and unreliable at
@@ -164,34 +163,8 @@ internal static class Analysis
     /// puts each side on the task it is actually good at. A wrong step is located, not just
     /// detected.
     /// </summary>
-    public static List<StepCheck> CheckSteps(List<Entity> steps)
-    {
-        var checks = new List<StepCheck>();
-
-        for (var i = 1; i < steps.Count; i++)
-        {
-            var from = steps[i - 1];
-            var to = steps[i];
-
-            Entity difference;
-            try { difference = (from - to).Simplify(); }
-            catch { difference = from - to; }
-
-            if (Numeric.IsZero(difference))
-            {
-                checks.Add(new StepCheck(i, from.Stringize(), to.Stringize(),
-                    true, "exact", null));
-                continue;
-            }
-
-            var numerically = Numeric.DifferenceVanishes(difference, from, to);
-            checks.Add(new StepCheck(
-                i, from.Stringize(), to.Stringize(),
-                numerically,
-                numerically is null ? "inconclusive" : "numeric",
-                numerically == true ? null : difference.Stringize()));
-        }
-
-        return checks;
-    }
+    public static List<StepCheck> CheckSteps(List<Entity> steps) =>
+        [.. Enumerable.Range(1, steps.Count - 1).Select(i => new StepCheck(
+            i, steps[i - 1].Stringize(), steps[i].Stringize(),
+            Comparison.Of(steps[i - 1], steps[i], Math.Max(500, Comparison.Milliseconds / (steps.Count - 1)))))];
 }
