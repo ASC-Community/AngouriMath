@@ -102,6 +102,14 @@ public sealed class VerdictTest
         Assert.Null(answer["equal"]);
     }
 
+    // (-8)^(1/3) is -2 in this library, and one of its two evaluators takes the complex root when
+    // the exponent is written as a sum.
+    [Theory]
+    [InlineData("am_verify_equal")]
+    [InlineData("am_are_equal")]
+    public void ARealOddRootIsNotCalledUnequalToItsValue(string tool) =>
+        Assert.NotEqual(false, (bool?)Ask(tool, new { left = "(-8)^(2/3 - 1/3)", right = "-2" })["equal"]);
+
     [Theory]
     [InlineData("sqrt(x^2)", "x")]
     [InlineData("abs(x - 10)", "10 - x")]
@@ -136,4 +144,17 @@ public sealed class VerdictTest
         Assert.Null(answer["first_invalid_step"]);
         Assert.Equal(["2"], Listed(answer["unproved_steps"]));
     }
+
+    [Fact]
+    public void AProofOfEqualityNamesWhereItHolds()
+    {
+        var answer = Ask("am_are_equal", new { left = "1 / (1 / x)", right = "x", weakest = "sound_under_assumptions" });
+        Assert.Equal("equal", answer.Field("verdict"));
+        Assert.Equal(["not x = 0"], Listed(answer["conditions"]));
+    }
+
+    [Fact]
+    public void ASideWithoutAValueIsNotProvedEqual() =>
+        Assert.Equal("unknown", Ask("am_are_equal",
+            new { left = "x / 0", right = "x / 0 + 1", weakest = "sound_under_assumptions" }).Field("verdict"));
 }

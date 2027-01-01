@@ -285,9 +285,10 @@ internal static class Tools
             "you can rely on: 'equal' only with a proof (both sides rewritten into one class of " +
             "an e-graph, by rules that state their soundness), 'not_equal' only with a witness " +
             "(a point where both sides are defined and provably differ), and 'unknown' " +
-            "otherwise — which is NOT 'unequal'. Unlike am_verify_equal it never decides by " +
-            "sampling alone and never believes a simplification: use it when the answer has to " +
-            "be a proof or a counter-example. Bounded by a step budget, so the same question " +
+            "otherwise — which is NOT 'unequal'. Unlike am_verify_equal it never " +
+            "believes a simplification: use it when the answer has to " +
+            "be a proof or a counter-example. An 'equal' holds where both sides have a value; " +
+            "'conditions' names what one side asks for that and the other does not. Bounded by a step budget, so the same question " +
             "gets the same answer on any machine.",
             Schema(new JsonObject
             {
@@ -1304,28 +1305,32 @@ internal static class Tools
                 AngouriMath.Core.Transformations.EqualityVerdict.NotEqual => "not_equal",
                 _ => "unknown",
             };
+            // The rules join x / 0 and x / 0 + 1, and neither is anything.
+            // Library: https://github.com/asc-community/AngouriMath/issues/1251
+            var empty = verdict == "equal" && (Comparison.HasNoValueAnywhere(left) || Comparison.HasNoValueAnywhere(right));
+            // A witness is only passed on where the evaluator sees the difference too. The enclosures it
+            // is found by take (-8)^(2/3 - 1/3) for a complex root, and its value is -2.
+            var unconfirmed = verdict == "not_equal" && answer.Witness is { } claimed && !Comparison.DifferAt(left, right, claimed);
+            if (empty || unconfirmed) verdict = "unknown";
+            // The rules' names say how it was proved and not where it holds.
+            var conditions = Written(verdict == "equal" ? Comparison.ConditionsOf(left, right, real: domain == Domain.Real) : []);
             var assumptions = new JsonArray();
             foreach (var step in answer.Assumptions) assumptions.Add(step);
-            JsonObject? witness = null;
-            if (answer.Witness is { } point)
-            {
-                witness = new JsonObject();
-                foreach (var (variable, value) in point.OrderBy(p => p.Key.Name, StringComparer.Ordinal))
-                    witness[variable.Name] = value.Stringize();
-            }
+            var witness = !unconfirmed && answer.Witness is { } point ? Point(point) : null;
             var response = new JsonObject
             {
                 // Unknown is "inconclusive", never false: not proved is not refuted.
                 ["status"] = verdict == "unknown" ? "inconclusive" : "solved",
                 ["verdict"] = verdict,
                 ["equal"] = verdict switch { "equal" => true, "not_equal" => false, _ => null },
-                ["justification"] = answer.Justification switch
+                ["justification"] = empty ? null : answer.Justification switch
                 {
                     AngouriMath.Core.Transformations.Soundness.Sound => "sound",
                     AngouriMath.Core.Transformations.Soundness.SoundUnderAssumptions => "sound_under_assumptions",
                     _ => null,
                 },
                 ["assumptions"] = assumptions,
+                ["conditions"] = conditions,
                 ["witness"] = witness,
                 ["budget"] = new JsonObject
                 {
@@ -1337,9 +1342,14 @@ internal static class Tools
                 ["right_parsed"] = right.Stringize(),
                 ["note"] = verdict switch
                 {
-                    "equal" when answer.Assumptions.Count == 0 => "Proved equal, with no side condition.",
-                    "equal" => "Proved equal by steps that hold only under conditions; 'assumptions' names them. " +
+                    "equal" when answer.Assumptions.Count == 0 && conditions.Count == 0 => "Proved equal, with no side condition.",
+                    "equal" when answer.Assumptions.Count == 0 => "Proved equal wherever both sides have a value, which is where 'conditions' hold.",
+                    "equal" => "Proved equal by steps that hold only under conditions; 'assumptions' names the steps, and " +
+                        "'conditions' what one side asks for to have a value and the other does not. " +
                         "Ask again with weakest='sound' for an unconditional answer.",
+                    _ when unconfirmed => "Neither proved nor refuted: the point found against it is one where the library's " +
+                        "two ways of evaluating disagree.",
+                    _ when empty => "One side has no value whatever its variables are, so there is nothing to be equal.",
                     "not_equal" => "The two sides differ at 'witness', where both are defined.",
                     _ => answer.Budget.Completed
                         ? "Neither proved nor refuted: the rules ran out of moves. Not proof of inequality."
