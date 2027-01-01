@@ -227,4 +227,13 @@ public sealed class VerdictTest
         var risk = Ask("am_domain_check", new { expression = "x^(1/3)" })["hazards"]![0]!.AsObject().Field("risk");
         Assert.Contains("(-8)^(1/3) is -2", risk);
     }
+
+    [Fact]
+    public void CompareNumericGivesNoRelativeErrorToAReferenceOfZero()
+    {
+        var answer = Ask("am_compare_numeric", new { reference = "0", approximation = "x", variable = "x", from = 0, to = 1, samples = 5 });
+        Assert.Null(answer["max_relative_error"]);
+        Assert.Equal(4, (int?)answer["samples_without_relative_error"]);
+        Assert.Equal(1.0, (double?)answer["max_absolute_error"]);
+    }
 }

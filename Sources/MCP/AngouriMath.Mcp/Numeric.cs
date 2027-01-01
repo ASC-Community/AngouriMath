@@ -28,8 +28,8 @@ internal static class Numeric
 
     public sealed record Divergence(
         double MaxAbsolute, string MaxAbsoluteAt,
-        double MaxRelative, string MaxRelativeAt,
-        double RootMeanSquare, int Sampled, int Skipped, int Complex);
+        double? MaxRelative, string? MaxRelativeAt,
+        double RootMeanSquare, int Sampled, int Skipped, int Complex, int WithoutRelative);
 
     /// <summary>
     /// How far apart are two expressions across an interval?
@@ -45,9 +45,9 @@ internal static class Numeric
         var b = Strip(right);
 
         var maxAbsolute = -1.0; var maxAbsoluteAt = "";
-        var maxRelative = -1.0; var maxRelativeAt = "";
+        double? maxRelative = null; string? maxRelativeAt = null;
         var sumOfSquares = 0.0;
-        int used = 0, skipped = 0, complex = 0;
+        int used = 0, skipped = 0, complex = 0, withoutRelative = 0;
 
         var step = samples > 1 ? (to - from) / (samples - 1) : 0.0;
 
@@ -87,12 +87,13 @@ internal static class Numeric
             if (magnitude > AbsoluteTolerance)
             {
                 var relative = difference / magnitude;
-                if (relative > maxRelative)
+                if (maxRelative is null || relative > maxRelative)
                 {
                     maxRelative = relative;
                     maxRelativeAt = at.ToString("R");
                 }
             }
+            else if (difference > AbsoluteTolerance) withoutRelative++;
 
             sumOfSquares += difference * difference;
             used++;
@@ -102,8 +103,8 @@ internal static class Numeric
 
         return new Divergence(
             maxAbsolute, maxAbsoluteAt,
-            maxRelative < 0 ? 0 : maxRelative, maxRelativeAt,
-            Math.Sqrt(sumOfSquares / used), used, skipped, complex);
+            maxRelative, maxRelativeAt,
+            Math.Sqrt(sumOfSquares / used), used, skipped, complex, withoutRelative);
     }
 
     public static Entity Strip(Entity e) =>

@@ -118,7 +118,7 @@ internal static class Tools
         ["am_check_steps"] = "whether each step of a derivation follows from the one before",
         ["am_domain_check"] = "where an expression has a value and where it is real, from its domain condition and at sample points",
         ["am_eigenvalues"] = "a matrix's eigenvalues, as the roots of its characteristic polynomial",
-        ["am_compare_numeric"] = "where an approximation parts from what it approximates",
+        ["am_compare_numeric"] = "how far an approximation is from what it approximates, at sample points",
         ["am_classify"] = "a guess at a formula's field, from the names of its symbols",
     };
 
@@ -522,8 +522,9 @@ internal static class Tools
             }, "matrix")),
 
         Tool("am_compare_numeric",
-            "Measure how far apart two expressions are across an interval: worst absolute " +
-            "error, worst relative error, RMS, and WHERE the worst point is. Use this for " +
+            "Measure how far apart two expressions are at evenly spaced points of an interval: " +
+            "the worst absolute error, worst relative error and RMS among them, and WHERE the " +
+            "worst is. What happens between the points is not seen. Use this for " +
             "'is this approximation good enough over the operating range' — a different " +
             "question from am_verify_equal, which asks whether two forms are the same " +
             "function. An approximation is never equal; the question is whether it is close " +
@@ -2130,8 +2131,10 @@ internal static class Tools
                     ["samples_skipped"] = divergence.Skipped,
                     ["max_absolute_error"] = divergence.MaxAbsolute,
                     ["max_absolute_error_at"] = divergence.MaxAbsoluteAt,
+                    // Null where the reference is 0 at every sample: 0 would say there is no error.
                     ["max_relative_error"] = divergence.MaxRelative,
                     ["max_relative_error_at"] = divergence.MaxRelativeAt,
+                    ["samples_without_relative_error"] = divergence.WithoutRelative,
                     ["rms_error"] = divergence.RootMeanSquare,
                     ["samples_complex"] = divergence.Complex,
                 };
@@ -2143,6 +2146,11 @@ internal static class Tools
                         "negative argument. The errors above compare complex magnitudes, " +
                         "which is probably not what you meant if this stands for a physical " +
                         "quantity. Narrow the interval, or run am_domain_check first.";
+
+                if (divergence.WithoutRelative > 0)
+                    response["relative_error_note"] =
+                        $"The reference is 0 and the approximation is not at {divergence.WithoutRelative} of the " +
+                        "sampled points, where there is no relative error to give. Read the absolute error there.";
 
                 if (divergence.Skipped > 0)
                     response["skipped_note"] =
