@@ -120,10 +120,10 @@ public class SolutionsWithLettersTest
 
     [Theory]
     // Not a solution for all a.
-    [InlineData("sqrt(x) = a", "{ a^2 }", "a*a for every real a", "for x = 1, a = -1 the left side is larger")]
-    [InlineData("abs(x) = a", "{ a, -a }", "a for every real a", "for x = -1, a = -1 the left side is larger")]
-    [InlineData("sqrt(x) = a", "{ a^2 provided a >= 0, 7 provided a = 1000 }", "7 for a = 1000", "for x = 7 the right side is larger")]
-    [InlineData("e^x = a", "{ ln(a) provided a > 0, 0 }", "0 for every real a", "for x = 0, a = 2 the right side is larger")]
+    [InlineData("sqrt(x) = a", "{ a^2 }", "a real solution of sqrt(x) = a is: a*a for every real a", "for x = 1, a = -1 the left side is larger")]
+    [InlineData("abs(x) = a", "{ a, -a }", "a real solution of sqrt(x*x) = a is: a for every real a", "for x = -1, a = -1 the left side is larger")]
+    [InlineData("sqrt(x) = a", "{ a^2 provided a >= 0, 7 provided a = 1000 }", "a real solution of sqrt(x) = a is: 7 for a = 1000", "for x = 7 the right side is larger")]
+    [InlineData("e^x = a", "{ ln(a) provided a > 0, 0 }", "a real solution of exp(x) = a is: 0 for every real a", "for x = 0, a = 2 the right side is larger")]
     // The solution 0 is missing for a = 0, and so on.
     [InlineData("sqrt(x) = a", "{ a^2 provided a > 0 }", "with a = 0: sqrt(x) = 0 has no real solutions", "0 is a solution too")]
     [InlineData("sqrt(x) = a", "{ a^2 provided a >= 0 and not a = 7/3 }", "with a = 7/3: sqrt(x) = 7/3 has no real solutions", "49/9 is a solution too")]

@@ -55,7 +55,7 @@ public static partial class AnswerCheck
                 if (when is not null && Given.Of(Holding(when), work) is null) continue;
                 if (term is not null) numbers.Add(new(term, when ?? new([], [], [])));
                 var result = term is null ? NotChecked(its.WhyNot!) : IsSolution(number, condition);
-                if (result.Status == CheckStatus.Refuted) return result;
+                if (result.Status == CheckStatus.Refuted) return result with { Claim = $"a real solution of {l} = {r} is: {result.Claim}" };
                 if (result.Status >= CheckStatus.ProvedInPart) { shown.Add(result.Claim); leftOut.AddRange(result.LeftOut); continue; }
                 if (whyNoNumber == "") whyNoNumber = result.Reason;
                 leftOut.Add($"whether {translation.TextOf(number)} is a solution: {result.Reason}");
