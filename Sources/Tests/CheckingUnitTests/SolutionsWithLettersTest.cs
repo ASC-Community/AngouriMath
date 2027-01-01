@@ -118,6 +118,26 @@ public class SolutionsWithLettersTest
         Assert.Equal((CheckStatus.ProvedInPart, string.Join(" | ", leftOut)), (result.Status, string.Join(" | ", result.LeftOut)));
     }
 
+    /// <summary>A number is no solution where a side has no value. Such places are named also if they are not given by polynomials: 2 is no solution of (x^2 - 4)/(x - 2) = 0.</summary>
+    [Theory]
+    [InlineData("(x^2 - a)/(x - 2) = 0", "{ sqrt(a) provided a >= 0, -sqrt(a) provided a >= 0 }", "with sqrt(a) - 2 = 0: the equation has no value")]
+    [InlineData("(x - a)/(abs(x) - 77) = 0", "{ a }", "with sqrt(a*a) - 77 = 0: the equation has no value")]
+    [InlineData("(x - a)/(cos(a) - 1/3) = 0", "{ a }", "with cos(a) - 1/3 = 0: the equation has no value")]
+    [InlineData("(ln(x) - a)/(a - ln(2)) = 0", "{ e^a }", "with a - ln(2) = 0: the equation has no value")]
+    public void WhereTheEquationHasNoValue(string equation, string answer, string place)
+    {
+        var result = Check(equation, answer);
+        Assert.Equal(CheckStatus.ProvedInPart, result.Status);
+        Assert.Equal([place], result.LeftOut);
+    }
+
+    /// <summary>Here it is shown that there is no such place.</summary>
+    [Theory]
+    [InlineData("(x^2 - a)/(x^2 + 1) = 0", "{ sqrt(a) provided a >= 0, -sqrt(a) provided a >= 0 }")]
+    [InlineData("(abs(x) - a)/(sqrt(a) + 1) = 0", "{ a provided a >= 0, -a provided a >= 0 }")]
+    [InlineData("(e^x - a)/(e^x + 1) = 0", "{ ln(a) provided a > 0 }")]
+    public void WhereTheEquationHasAValue(string equation, string answer) => Assert.Equal((CheckStatus.Proved, 0), (Check(equation, answer).Status, Check(equation, answer).LeftOut.Count));
+
     [Theory]
     // Not a solution for all a.
     [InlineData("sqrt(x) = a", "{ a^2 }", "a real solution of sqrt(x) = a is: a*a for every real a", "for x = 1, a = -1 the left side is larger")]

@@ -22,7 +22,7 @@ public static partial class AnswerCheck
     /// Theorem. If the status is <see cref="CheckStatus.Proved"/>, take any real numbers for the letters. Then the numbers of the answer whose conditions hold are the solutions.
     /// If it is <see cref="CheckStatus.ProvedInPart"/>, this holds where nothing in <see cref="Checked.LeftOut"/> is the case. If it is <see cref="CheckStatus.Refuted"/>, the answer is wrong for the numbers in the reason.
     /// Proof.
-    /// - Each number. The kernel gets both sides with the number in the place of x, and shows that they are equal wherever the condition holds and both have a value. <see cref="InCases(Func{Translation}, string, ValueTuple{Entity, string}, ValueTuple{Entity, string}, bool, Func{string, Term, Term, string}, Func{Term, Term, string, Given.Way, Finding}, Work)"/> reads the condition, and names where the number has a value and a side has none.
+    /// - Each number. The kernel gets both sides with the number in the place of x, and shows that they are equal wherever the condition holds and both have a value. Where a side has none, the number is no solution: <see cref="InCases(Func{Translation}, string, ValueTuple{Entity, string}, ValueTuple{Entity, string}, bool, Func{string, Term, Term, string}, Func{Term, Term, string, Given.Way, Finding}, Work)"/> reads the condition, and names such places. It looks at polynomials only, and <see cref="WithoutValue"/> at the rest.
     /// - No other number. Each solution is a <see cref="CandidatesWithLetters">candidate</see>. For each of these the letters are cut into parts, see <see cref="WhereNotShown"/>: in one part a number of the answer is shown to be the same, in others it is shown to be no solution, and the rest is named.
     /// - Refuted. Either the kernel has numbers for which a number of the answer is no solution, or some numbers are put in the place of the letters, and <see cref="Solutions"/> refutes the answer to that equation.
     /// </remarks>
@@ -56,7 +56,7 @@ public static partial class AnswerCheck
                 if (term is not null) numbers.Add(new(term, when ?? new([], [], [])));
                 var result = term is null ? NotChecked(its.WhyNot!) : IsSolution(number, condition);
                 if (result.Status == CheckStatus.Refuted) return result with { Claim = $"a real solution of {l} = {r} is: {result.Claim}" };
-                if (result.Status >= CheckStatus.ProvedInPart) { shown.Add(result.Claim); leftOut.AddRange(result.LeftOut); continue; }
+                if (result.Status >= CheckStatus.ProvedInPart) { shown.Add(result.Claim); leftOut.AddRange(result.LeftOut.Concat(WithoutValue(numbers[^1]))); continue; }
                 if (whyNoNumber == "") whyNoNumber = result.Reason;
                 leftOut.Add($"whether {translation.TextOf(number)} is a solution: {result.Reason}");
             }
@@ -91,6 +91,22 @@ public static partial class AnswerCheck
                     return Counted(ForEveryX.AreEqual(At(l), At(r), letters, way.Terms), At(l - r));
                 }, work);
         }
+
+        /// <summary>Where a number of the answer can have a value and the equation has none, such as sqrt(a) - 2 = 0 for (x^2 - a)/(x - 2) = 0 and x = sqrt(a). These are the parts that <see cref="Holes.Of"/> does not look at.</summary>
+        private IEnumerable<string> WithoutValue(One number)
+        {
+            // Where the number has a value, its parts have one.
+            var open = Holes.NotRead(LeftOut.With(l - r, letter => letter == 'x' ? number.Term : Term.Letter(letter), []), work).Except(Holes.NotRead(number.Term, work)).ToList();
+            var signs = new CandidatesWithLetters(work);
+            foreach (var (term, hole) in open.Take(Holes.Most))
+                if ((signs.Places(term, hole) ?? (new InOneFunction(withLetters: true).Shorter(term) is { } shorter ? signs.Places(shorter, hole) : null)) is { } places)
+                    foreach (var place in places.Where(place => Given.Of([.. Holding(number.When), place], work) is not null)) yield return $"with {Given.Of([place], work)?.Text}: it is not shown that the equation has a value";
+                else if (hole != Signs.Zero || !IsNever0(term)) yield return $"with {term} {(hole == Signs.Zero ? "=" : hole == Signs.Negative ? "<" : "<=")} 0: the equation has no value";
+            if (open.Count > Holes.Most) yield return $"the equation has more than {Holes.Most} parts that can have no value, and not all of them were looked at";
+        }
+
+        // Such as a + sqrt(a^2 - 4): as an equation for a it has no candidate. The term has no x.
+        private bool IsNever0(Term term) => translation.Letters.Any(name => new CandidatesWithLetters(work) is var one && one.Of(LeftOut.With(term, letter => letter == name ? Term.X : Term.Letter(letter), []), 0) is { Count: 0 } && one.Everywhere.Count == 0);
 
         private Finding Counted(Finding finding, Term term)
         {

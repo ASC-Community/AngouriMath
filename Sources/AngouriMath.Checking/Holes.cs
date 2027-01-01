@@ -13,7 +13,7 @@ namespace AngouriMath.Checking;
 /// <remarks>
 /// A term has no value where one of its parts has none: s/t for t = 0, ln(t) for t &lt;= 0, and sqrt(t) for t &lt; 0. The derivative of sqrt(t) by the rules divides by it, so it has none for t = 0 either.
 /// If t is p/q with polynomials p and q in x and the letters, with fractions as coefficients, this is a condition, and <see cref="Given"/> can tell whether it can hold. A product is 0 where a factor is, and a root is where the number under it is.
-/// Other parts are not looked at, such as s/t with t = a + sqrt(2). So this finds holes, and does not show that there are no others.
+/// Other parts are not looked at, such as s/t with t = a + sqrt(2). So this finds holes, and does not show that there are no others. <see cref="NotRead"/> has these parts.
 /// </remarks>
 internal sealed class Holes
 {
@@ -26,11 +26,18 @@ internal sealed class Holes
     private readonly Work work;
     private readonly Dictionary<Term, (PolynomialInNames, PolynomialInNames)?> known = new(ReferenceEqualityComparer.Instance);
     private readonly List<(PolynomialInNames Polynomial, Signs Signs, bool OnlyDerivative)> all = [];
+    private readonly List<(Term Term, Signs Signs)> notRead = [];
 
     private Holes(Work work) => this.work = work;
 
     /// <summary>The term has no value where the polynomial has one of the signs. Or only its derivative by the rules has none. Nothing can be concluded from it if there was too much work.</summary>
     public static IReadOnlyList<(PolynomialInNames Polynomial, Signs Signs, bool OnlyDerivative)> Of(Term term, bool withDerivative, Work work)
+        => In(term, withDerivative, work).all;
+
+    /// <summary>What <see cref="Of"/> does not look at: the term has no value where one of these has one of its signs. Together with the others these are all places where it has none.</summary>
+    public static IReadOnlyList<(Term Term, Signs Signs)> NotRead(Term term, Work work) => In(term, false, work).notRead;
+
+    private static Holes In(Term term, bool withDerivative, Work work)
     {
         var holes = new Holes(work);
         var parts = LeftOut.Parts(term).ToList();
@@ -48,7 +55,7 @@ internal sealed class Holes
             }
         // These come last, as the term itself can have no value there.
         if (withDerivative) foreach (var part in parts) if (part is Term.SquareRoot(var t)) holes.AddZeros(t, true);
-        return holes.all;
+        return holes;
     }
 
     /// <summary>The term as p/q with polynomials p and q. Null if it is not read as one.</summary>
@@ -69,7 +76,11 @@ internal sealed class Holes
 
     private void Add(Term term, Signs signs, bool onlyDerivative = false)
     {
-        if (Read(term) is not var (p, q)) return;
+        if (Read(term) is not var (p, q))
+        {
+            notRead.Add((term, signs));
+            return;
+        }
         // p/q has the sign of p q.
         if (signs != Signs.Zero) p = work.Times(p, q);
         // 2 a - 2 b is 0 where a - b is.
