@@ -157,4 +157,24 @@ public sealed class VerdictTest
     public void ASideWithoutAValueIsNotProvedEqual() =>
         Assert.Equal("unknown", Ask("am_are_equal",
             new { left = "x / 0", right = "x / 0 + 1", weakest = "sound_under_assumptions" }).Field("verdict"));
+
+    [Theory]
+    [InlineData("e^(a * x)", "not a = 0")]
+    [InlineData("x^n", "not n = -1")]
+    public void AnAntiderivativeNamesWhatItAsksOfTheOtherVariables(string expression, string condition)
+    {
+        var answer = Ask("am_integrate", new { expression, variable = "x" });
+        Assert.True((bool?)answer["verified"]);
+        Assert.Equal("proved", answer.Field("verification"));
+        Assert.Contains(condition, Listed(answer["conditions"]));
+    }
+
+    [Fact]
+    public void AnAntiderivativeThatWasOnlySampledIsSaidToBe()
+    {
+        var answer = Ask("am_integrate", new { expression = "sqrt(x^4)", variable = "x" });
+        Assert.True((bool?)answer["verified"]);
+        Assert.Equal("no_difference_found", answer.Field("verification"));
+        Assert.Contains("not a proof", answer.Field("verification_method"));
+    }
 }

@@ -217,8 +217,11 @@ internal static class Tools
             }, "expression", "variable")),
 
         Tool("am_integrate",
-            "Integrate an expression symbolically. The answer is ALWAYS verified by " +
-            "differentiating it back and comparing numerically; check the 'verified' field. " +
+            "Integrate an expression symbolically. The answer is differentiated back and compared " +
+            "with the integrand. 'verification' says what came of it: 'proved', " +
+            "'no_difference_found' (at the points tried, which is not a proof), 'refuted' or " +
+            "'none'. 'verified' is true for the first two. 'conditions' names what the answer " +
+            "asks of the other variables. " +
             "If the library has no rule for the integrand the status is 'declined', which is " +
             "an honest answer, not a failure — and when 'from' and 'to' are given, a numeric " +
             "value for that one interval still comes back in 'numeric_definite_value', " +
@@ -960,20 +963,12 @@ internal static class Tools
 
             // Decline check on the RAW result, before Simplify — see Guard.IsDeclined.
             if (Guard.IsDeclined(antiderivative.Stringize()))
-                return (antiderivative, (bool?)null, (Entity?)null, Quadrature());
+                return (antiderivative, (Comparison?)null, (Entity?)null, Quadrature());
 
             var tidy = Catalogue.Simplify.Apply(antiderivative);
 
-            // Verify by differentiating back, which is the whole reason to trust the answer.
-            bool? verified;
-            try
-            {
-                verified = Numeric.Equal(tidy.Differentiate(v), e);
-            }
-            catch
-            {
-                verified = null;
-            }
+            // Checked by differentiating back, which is the whole reason to trust the answer.
+            var back = Comparison.Of(tidy.Differentiate(v), e, Comparison.Milliseconds / 2);
 
             // The library's own definite integral, not F(to) - F(from): the antiderivative can jump
             // where the integrand is continuous. 2/sqrt(3) * arctan(tan(x/2)/sqrt(3)) differentiates to
@@ -993,22 +988,49 @@ internal static class Tools
                 ? Quadrature()
                 : null;
 
-            return (tidy, verified, definite, quadrature);
-        }), r =>
+            return (tidy, back, definite, quadrature);
+        }, Guard.DefaultTimeoutMs + Comparison.Milliseconds / 2), r =>
         {
             var response = Respond(e, r.Item1, warnings);
-            response["verified"] = r.Item2;
-            response["verification_method"] =
-                "differentiated the answer and compared it numerically to the integrand at " +
-                "five positive real points";
+            var back = r.Item2;
+            response["verified"] = back?.Verdict switch
+            {
+                Verdict.Equal or Verdict.NoDifferenceFound => true,
+                Verdict.NotEqual => false,
+                _ => null,
+            };
+            response["verification"] = back?.Verdict switch
+            {
+                Verdict.Equal => "proved",
+                Verdict.NoDifferenceFound => "no_difference_found",
+                Verdict.NotEqual => "refuted",
+                _ => "none",
+            };
+            response["verification_method"] = back?.Verdict switch
+            {
+                Verdict.Equal => "differentiated the answer, and its difference from the integrand simplified to 0",
+                Verdict.NoDifferenceFound =>
+                    $"differentiated the answer, and found no difference from the integrand at {back.PointsAgreeing} real points, " +
+                    "which is a check and not a proof",
+                Verdict.NotEqual => "differentiated the answer and compared it with the integrand at 'witness'",
+                null => "none: there is no antiderivative to differentiate",
+                _ => "differentiated the answer, and could not evaluate it beside the integrand at any point",
+            };
 
-            if (r.Item2 == false)
+            // What the answer asks of the other names and the integrand does not: e^(a * x) / a has
+            // no value at a = 0, where the integrand is 1.
+            response["conditions"] = Written((back?.Conditions ?? []).Where(condition => condition.Vars.Any(name => name.Name != variable)));
+
+            if (back is { Verdict: Verdict.NotEqual, Witness: { } witness })
             {
                 response["status"] = "suspect";
-                response["note"] = "The answer does NOT differentiate back to the integrand. " +
-                    "Do not use it.";
+                response["witness"] = Point(witness.At);
+                response["note"] = back.AgreesOnPositives
+                    ? "The answer does NOT differentiate back to the integrand at 'witness'. No difference was found at " +
+                      "positive inputs. Do not use it for any other."
+                    : "The answer does NOT differentiate back to the integrand. Do not use it.";
             }
-            else if (r.Item2 is null && (string?)response["status"] == "declined")
+            else if (back is null && (string?)response["status"] == "declined")
             {
                 response["note"] = "No antiderivative was found: the library has no rule " +
                     "for this integrand. Some, such as x^x, have no closed form in any " +
