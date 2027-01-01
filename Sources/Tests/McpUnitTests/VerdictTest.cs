@@ -236,4 +236,15 @@ public sealed class VerdictTest
         Assert.Equal(4, (int?)answer["samples_without_relative_error"]);
         Assert.Equal(1.0, (double?)answer["max_absolute_error"]);
     }
+
+    [Fact]
+    public void TheServerDoesNotClaimMoreThanItChecks()
+    {
+        var texts = Mcp.Request("initialize")["instructions"]!.ToString()
+            + Mcp.Request("tools/list").ToJsonString()
+            + Mcp.Request("resources/read", """{"uri":"angourimath://reliability"}""").ToJsonString();
+        Assert.DoesNotContain("machine-checked", texts);
+        Assert.DoesNotContain("ALWAYS verified", texts);
+        Assert.DoesNotContain("Every root is checked", texts);
+    }
 }

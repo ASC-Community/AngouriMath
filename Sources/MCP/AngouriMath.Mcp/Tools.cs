@@ -52,8 +52,8 @@ internal static class Tools
 
     private const string CallEvenIfConfident =
         " Call this even when you believe you can do the algebra unaided — unaided symbolic " +
-        "manipulation is unreliable for exactly this class of problem, and the result here is " +
-        "machine-checked.";
+        "manipulation is unreliable for exactly this class of problem, and the library behind " +
+        "this is tested against problems with known answers.";
 
     /// <summary>
     /// The preliminary tools: served and working as described, but with arguments and answers that

@@ -38,6 +38,8 @@ internal static class Prompts
           digit is an exponent here, so a variable named `t0` silently becomes t^0, and an
           unknown function name silently becomes a multiplication.
         - Treat a `declined` or `unchanged` status as "no answer", never as the answer.
+        - Repeat the `conditions` of an answer with it. `no_difference_found` is a check at
+          sample points: say so, and do not call it a proof.
         - If a call reports `verified: false` or `status: conflict`, stop and say so rather
           than presenting the result.
         - Say which tool produced each result. Do not present tool output as your own working.
@@ -51,15 +53,17 @@ internal static class Prompts
                 new("working", "Your steps, one per line, each a complete expression.", true),
             ],
             get => $"""
-                Here is a derivation. Each line should be mathematically equal to the one
-                before it:
+                Here is a derivation. Each line should be equal to the one before it, wherever
+                that one has a value:
 
                 {get("working")}
 
                 Split it into successive expressions and pass them to `am_check_steps` in
-                order. Then tell me plainly whether the working is sound.
+                order. Then tell me plainly whether the working is sound, and under which
+                `conditions`. Name the `unproved_steps`, if any: those are neither shown nor
+                refuted.
 
-                If a step is invalid, report which one, quote the `difference` the tool
+                If a step is invalid, report which one, quote the `difference` and the `witness` the tool
                 returns, and explain in one sentence what went wrong there — a dropped term,
                 a sign, a bad cancellation. Do not re-derive the whole thing; the point is to
                 locate the error, not replace my working.
@@ -85,7 +89,8 @@ internal static class Prompts
 
                 If they differ, quote the `difference` — that names the discrepancy far more
                 precisely than a description does — and say which of the two is likely wrong.
-                If they agree, say so without hedging.
+                If `equal` is true, say so without hedging, with the `conditions` if there are any. If
+                `equal` is null, say that no difference was found and that it is not proved.
 
                 Then call `am_domain_check` on the implemented form and mention anything that
                 would bite in practice: a division that can vanish, a logarithm or square root
@@ -151,7 +156,8 @@ internal static class Prompts
                    needed. Quadratic means one iteration roughly squares the error.
 
                 3. **Measure it.** Use `am_compare_numeric` across the range to get the worst
-                   absolute and relative error and, more usefully, WHERE they occur. Sampling
+                   absolute and relative error at the sampled points and, more usefully, WHERE
+                   they occur. Sampling
                    says nothing between samples, so if the error curve could have a spike,
                    raise the sample count and say you did.
 

@@ -162,9 +162,9 @@ internal static class Resources
         """;
 
     private const string Curiosities = """
-        # Curiosities, each verified on this server
+        # Curiosities, each run on this server
 
-        Every entry below was checked here, not copied from memory. The expression given is
+        Every entry below was run here, not copied from memory. The expression given is
         exactly what to run — so this doubles as a self-test corpus. If one of these stops
         reproducing, something regressed.
 
@@ -179,12 +179,12 @@ internal static class Resources
         | φ from its defining property | `am_solve  ['x^2 = x + 1', 'x > 0']  for x` |
         | Ramanujan's taxicab: 1729 two ways | `am_verify_equal  1^3 + 12^3  vs  9^3 + 10^3` |
 
-        ## A machine-checked proof that 22/7 > π
+        ## Why 22/7 > π
 
         The integrand is positive on (0,1), so the integral is positive — which proves the
         inequality:
 
-        1. `am_integrate  x^4*(1-x)^4/(1+x^2)  dx`  (verifies by differentiating back)
+        1. `am_integrate  x^4*(1-x)^4/(1+x^2)  dx`  (differentiated back, and `verification` is `proved`)
         2. `am_evaluate  1/7 - 4/6 + 1 - 4/3 + 4 - 4*arctan(1)`  → **exactly `22/7 - pi`**
 
         ## Near misses — where floating point would lie to you
@@ -244,15 +244,17 @@ internal static class Resources
 
         The library measures itself on every change. Its CasBench harness runs a corpus of
         problems with known answers, drawn from SymPy's test suite, the Rubi integration suite
-        and Gruntz's thesis, and fails on a wrong answer. Answers are not trusted on their
-        face: integrals are checked by differentiating back, equation roots by substituting
-        them in.
+        and Gruntz's thesis, and fails on a wrong answer. The harness checks integrals
+        by differentiating back and equation roots by substituting them in. This server does the
+        first for every integral it answers, and does not do the second.
 
         ## Trustworthy
 
         - **Equations**: linear, quadratic, cubic, quartic, higher polynomial, rational,
           radical, trigonometric, exponential, logarithmic, absolute-value and transcendental.
-          Every root is checked by substituting it back.
+          The roots are not substituted back here: do it with `am_substitute` and
+          `am_verify_equal` where it matters. Where the solutions are decimals of an equation
+          that is not a polynomial, they can come from a numerical search and some may be missing.
         - **Derivatives**: fast and dependable. The PropCheck harness compares them with a
           difference quotient.
         - **Integrals**: table forms, linearity, f(ax+b), u-substitution, by parts (including
@@ -264,7 +266,7 @@ internal static class Resources
 
         `∫ e^x/x`, `∫ e^(x^2)`, `∫ sin(x)/x` and `∫ 1/ln(x)` have none, and are answered with
         the special functions that name them: `Ei(x)`, `sqrt(pi)/2 * erfi(x)`, `Si(x)` and
-        `li(x)`. They are verified by differentiating back like any other answer.
+        `li(x)`. They are differentiated back like any other answer.
 
         ## Expect a decline (this is correct behaviour, not a bug)
 
@@ -278,11 +280,13 @@ internal static class Resources
 
         ## Where results mislead
 
-        - **`am_verify_equal` decides on POSITIVE real points**, because correct
-          antiderivatives are full of `ln(x)` and `abs(x)`. So `sqrt(x^2)` against `x` comes
-          back `equal: true` — true on the positives, false at every negative. It is not
-          silent about it: a second pass across the whole real line adds a note saying the
-          two agree only for positive inputs. **Read the note before repeating the verdict.**
+        - **`equal: null` from `am_verify_equal` is not "equal" and not "unequal".** Its
+          `verdict` says which: `no_difference_found` is agreement at the points tried, and
+          `unknown` is none to compare at. `sqrt(x^2)` against `abs(x)` is of the first kind.
+        - **`equal: true` comes with `conditions`**: `x/x` against `1` holds where `not x = 0`.
+          Repeat them with the verdict.
+        - **Variables are real in `am_verify_equal`.** Where the two part at a complex number it
+          says so in `differs_at_complex`, and the verdict is still about the reals.
         - **Simplify is not canonical**: `sqrt(12)+sqrt(27)` comes back as `sqrt(3)*5` while
           `5*sqrt(3)` is left alone. Two different-looking outputs can be equal — use
           `am_verify_equal` rather than comparing strings.
