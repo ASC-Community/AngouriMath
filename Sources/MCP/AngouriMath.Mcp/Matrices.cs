@@ -112,7 +112,7 @@ internal static class Matrices
         try { simplified = e.Simplify(); }
         catch { /* fall back to the original form */ }
 
-        var guards = Analysis.Conditions(simplified);
+        var guards = Analysis.Guards(simplified);
         if (guards.Count == 0) return (simplified, guards);
 
         return (Numeric.Strip(simplified), guards);

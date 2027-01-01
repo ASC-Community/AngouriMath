@@ -21,11 +21,6 @@ namespace AngouriMath.Mcp;
 /// </summary>
 internal static class Analysis
 {
-    // Spread across the real line, including negatives and a point near zero, because the
-    // whole point here is to FIND the places an expression stops being real or defined.
-    private static readonly Entity[] Probes =
-        ["-2.7", "-1.3", "-0.4", "0.6", "1.9", "3.2"];
-
     public sealed record Caution(string Where, string Risk);
 
     /// <summary>
@@ -56,10 +51,13 @@ internal static class Analysis
                         "source of extraneous roots."));
                     break;
 
-                case Powf pow when pow.Exponent is not Number.Integer:
+                // A power of e, or of another positive number, is real for every real exponent.
+                case Powf pow when pow.Exponent is not Number.Integer && pow.Base.Evaled is not Number.Real { EDecimal.Sign: > 0 }:
                     found.Add(new Caution(node.Stringize(),
-                        "fractional or symbolic power: the principal branch is taken, so " +
-                        "(-8)^(1/3) is a complex number, not -2. sqrt(x^2) is abs(x), not x."));
+                        "fractional or symbolic power: of a negative number it is the real root only " +
+                        "where the exponent is a fraction with an odd denominator below 10, so (-8)^(1/3) " +
+                        "is -2, and the principal complex value elsewhere, so (-4)^(1/2) is 2i. For real x, " +
+                        "sqrt(x^2) is abs(x), not x."));
                     break;
 
                 case Arcsinf or Arccosf:
@@ -85,16 +83,22 @@ internal static class Analysis
         return found;
     }
 
-    /// <summary>Domain guards AngouriMath itself worked out, pulled out of the tree.</summary>
-    public static List<string> Conditions(Entity simplified) =>
-        simplified.Nodes
-            .OfType<Providedf>()
-            .Select(p => p.Predicate.Stringize())
-            .Distinct()
-            .ToList();
+    /// <summary>The guards the library left in an expression, as written.</summary>
+    public static List<string> Guards(Entity simplified) =>
+        [.. simplified.Nodes.OfType<Providedf>().Select(provided => provided.Predicate.Stringize()).Distinct()];
+
+    /// <summary>
+    /// What has to hold for the expression to have a value: the library's domain condition, with the
+    /// guards its simplified form carries.
+    /// </summary>
+    public static List<string> Conditions(Entity e, Entity simplified) =>
+        [.. Comparison.DefinedWhere(e)
+            .Concat(simplified.Nodes.OfType<Providedf>().SelectMany(provided => Comparison.Parts(provided.Predicate)))
+            .Select(condition => condition.Stringize())
+            .Distinct()];
 
     public sealed record RealityReport(
-        List<string> ComplexAt, List<string> UndefinedAt, int Sampled);
+        List<IReadOnlyDictionary<Variable, Entity>> ComplexAt, List<IReadOnlyDictionary<Variable, Entity>> UndefinedAt, int Sampled);
 
     /// <summary>
     /// Where does this expression stop being a real number? A result can be perfectly
@@ -102,49 +106,14 @@ internal static class Analysis
     /// </summary>
     public static RealityReport Reality(Entity e)
     {
-        var complexAt = new List<string>();
-        var undefinedAt = new List<string>();
-        var variables = e.Vars.ToArray();
-        var sampled = 0;
-
-        // With no free variables there is a single value to inspect.
-        if (variables.Length == 0)
+        var report = new RealityReport([], [], 0);
+        foreach (var (point, value) in Comparison.ValuesOf(e))
         {
-            Inspect(e, "(constant)");
-            return new RealityReport(complexAt, undefinedAt, 1);
+            report = report with { Sampled = report.Sampled + 1 };
+            if (value is null) report.UndefinedAt.Add(point);
+            else if (!value.ImaginaryPart.EDecimal.IsZero) report.ComplexAt.Add(point);
         }
-
-        foreach (var probe in Probes)
-        {
-            var substituted = e;
-            foreach (var variable in variables)
-                substituted = substituted.Substitute(variable, probe);
-
-            sampled++;
-            Inspect(substituted, string.Join(" = ", variables.Select(v => v.Stringize())) +
-                                 " = " + probe.Stringize());
-        }
-
-        return new RealityReport(complexAt, undefinedAt, sampled);
-
-        void Inspect(Entity at, string label)
-        {
-            try
-            {
-                if (!at.EvaluableNumerical) { undefinedAt.Add(label); return; }
-
-                var value = at.EvalNumerical();
-                var real = value.RealPart.EDecimal.ToDouble();
-                var imaginary = value.ImaginaryPart.EDecimal.ToDouble();
-
-                if (double.IsNaN(real) || double.IsNaN(imaginary)) undefinedAt.Add(label);
-                else if (Math.Abs(imaginary) > 1e-12) complexAt.Add(label);
-            }
-            catch
-            {
-                undefinedAt.Add(label);
-            }
-        }
+        return report;
     }
 
     /// <summary>

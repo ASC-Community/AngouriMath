@@ -204,4 +204,27 @@ public sealed class VerdictTest
         Assert.Contains("can miss some", Ask("am_solve", new { constraints = new[] { "sin(x) = x" }, variable = "x" }).Field("note"));
         Assert.Null(Ask("am_solve", new { constraints = new[] { "x^5 - x - 1 = 0" }, variable = "x" })["note"]);
     }
+
+    [Fact]
+    public void DomainCheckLooksWhereTheExpressionStopsBeingReal()
+    {
+        var root = Ask("am_domain_check", new { expression = "sqrt(10 - x)" });
+        Assert.NotEmpty(root["not_real_at"]!.AsArray());
+        Assert.Equal(["10 - x >= 0"], Listed(root["real_where"]));
+
+        var quotient = Ask("am_domain_check", new { expression = "1 / (x - 7)" });
+        Assert.Equal(["x = 7"], Listed(quotient["undefined_at"]));
+        Assert.Equal(["not x = 7"], Listed(quotient["conditions"]));
+
+        // With every variable at the same value, the difference of two was always 0.
+        Assert.NotEmpty(Ask("am_domain_check", new { expression = "sqrt(x - y)" })["not_real_at"]!.AsArray());
+    }
+
+    [Fact]
+    public void DomainCheckSaysWhatACubeRootIs()
+    {
+        Assert.Equal("-2", Ask("am_evaluate", new { expression = "(-8)^(1/3)" }).Field("result"));
+        var risk = Ask("am_domain_check", new { expression = "x^(1/3)" })["hazards"]![0]!.AsObject().Field("risk");
+        Assert.Contains("(-8)^(1/3) is -2", risk);
+    }
 }

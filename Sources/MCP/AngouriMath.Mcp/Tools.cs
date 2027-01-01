@@ -116,7 +116,7 @@ internal static class Tools
     {
         ["am_verify_equal"] = "whether two expressions are equal: shown by simplifying their difference to 0, refuted by a point, or neither",
         ["am_check_steps"] = "whether each step of a derivation follows from the one before",
-        ["am_domain_check"] = "where an expression is undefined or leaves the real line, by sampling",
+        ["am_domain_check"] = "where an expression has a value and where it is real, from its domain condition and at sample points",
         ["am_eigenvalues"] = "a matrix's eigenvalues, as the roots of its characteristic polynomial",
         ["am_compare_numeric"] = "where an approximation parts from what it approximates",
         ["am_classify"] = "a guess at a formula's field, from the names of its symbols",
@@ -388,7 +388,8 @@ internal static class Tools
         Tool("am_domain_check",
             "Find what to watch out for in an expression: the domain conditions AngouriMath " +
             "derived, the structural hazards (division, logs, fractional powers, inverse " +
-            "trig), and the sample points where it stops being a real number. Use this " +
+            "trig), where it is real ('real_where', derived), and the points it was tried at " +
+            "and was not real or had no value (a sample, which shows nothing about the rest). Use this " +
             "before trusting a result as a physical quantity — a value can be perfectly " +
             "correct and still be meaningless as a length, a time or a resistance.",
             Schema(new JsonObject
@@ -1612,9 +1613,10 @@ internal static class Tools
             catch { simplified = e; }
 
             return (simplified,
-                    Analysis.Conditions(simplified),
+                    Analysis.Conditions(e, simplified),
                     Analysis.Hazards(e),
-                    Analysis.Reality(e));
+                    Analysis.Reality(e),
+                    Comparison.RealWhere(e));
         }), r =>
         {
             var conditions = new JsonArray();
@@ -1624,10 +1626,10 @@ internal static class Tools
             foreach (var h in r.Item3)
                 hazards.Add(new JsonObject { ["in"] = h.Where, ["risk"] = h.Risk });
 
-            var complexAt = new JsonArray();
-            foreach (var p in r.Item4.ComplexAt) complexAt.Add(p);
-            var undefinedAt = new JsonArray();
-            foreach (var p in r.Item4.UndefinedAt) undefinedAt.Add(p);
+            // The first of each. How many there are is beside them.
+            static JsonArray Some(List<IReadOnlyDictionary<Variable, Entity>> points) =>
+                [.. points.Take(12).Select(point => (JsonNode)(point.Count == 0 ? "(constant)"
+                    : string.Join(", ", point.Select(pair => $"{pair.Key.Name} = {pair.Value.Stringize()}"))))];
 
             var response = new JsonObject
             {
@@ -1636,9 +1638,12 @@ internal static class Tools
                 ["simplified"] = r.simplified.Stringize(),
                 ["conditions"] = conditions,
                 ["hazards"] = hazards,
-                ["not_real_at"] = complexAt,
-                ["undefined_at"] = undefinedAt,
+                ["real_where"] = Written(r.Item5),
+                ["not_real_at"] = Some(r.Item4.ComplexAt),
+                ["undefined_at"] = Some(r.Item4.UndefinedAt),
                 ["points_sampled"] = r.Item4.Sampled,
+                ["points_not_real"] = r.Item4.ComplexAt.Count,
+                ["points_undefined"] = r.Item4.UndefinedAt.Count,
             };
 
             if (r.Item2.Count > 0)
@@ -1651,6 +1656,9 @@ internal static class Tools
                     "points. If it stands for a physical quantity, constrain the input " +
                     "range before using it — pass the constraint to am_solve alongside the " +
                     "equation.";
+            else
+                response["reality_note"] = $"The expression was real at the {r.Item4.Sampled} points tried. That does " +
+                    "not show it is real everywhere: read 'real_where', which is derived and not sampled.";
 
             if (warnings.Count > 0) response["warnings"] = Warn(warnings);
             return response;
