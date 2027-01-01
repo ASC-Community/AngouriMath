@@ -40,6 +40,47 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ---
 
+## 2.11.14 — since 2.11.13
+
+### The MCP server calls two expressions equal only where that was shown
+
+**Silent.** `am_verify_equal` and `am_check_steps` sampled positive numbers and took a difference below a tolerance for none. Now `equal` is
+`true` only where the difference simplifies to 0, and a new field `conditions` names what one side asks for and the other does not. It is
+`false` only with a `witness`, a point where the two differ. Otherwise it is `null`, as it already was where nothing could be evaluated. A new
+field `verdict` tells the cases apart: `equal`, `equal_under_conditions`, `not_equal`, `no_difference_found`, `unknown`.
+
+| `am_verify_equal` | `equal` was (2.11.13) | Now |
+|---|---|---|
+| `abs(x - 10)` and `10 - x` | `true` | `false`, at `x = 1001/100` |
+| `x` and `x + 1/10^30` | `true` | `false`, at `x = 37/100` |
+| `sqrt(x^2)` and `x` | `true`, with a note | `false`, at `x = -31/10` |
+| `x / 3` and `0.33333333 * x` | `true` | `false`, with a note that they are close |
+| `x / x` and `1` | `true` | `true`, `conditions` has `not x = 0` |
+| `sqrt(x^2)` and `abs(x)` | `true` | `null`, `no_difference_found` |
+
+**`all_steps_valid` of `am_check_steps` can be `null`**, which it never was. It is `false` where a step was refuted, `true` where every step was
+shown, and `null` where no step was refuted and one was not shown. Those are in the new field `unproved_steps`.
+
+| Steps | `all_steps_valid` was (2.11.13) | Now |
+|---|---|---|
+| `sqrt(x^2)`, `x` | `true` | `false` |
+| `x provided x > 5`, `x` | `true` | `true`, `conditions` has `x > 5` |
+| `sqrt(x^2)`, `abs(x)` | `true` | `null` |
+
+### Other answers of the MCP server
+
+**Silent.**
+
+| Question | Was (2.11.13) | Now |
+|---|---|---|
+| `am_are_equal` of `(-8)^(2/3 - 1/3)` and `-2` | `not_equal` | `unknown` |
+| `am_are_equal` of `x / 0` and `x / 0 + 1`, `weakest` `sound_under_assumptions` | `equal` | `unknown` |
+| `am_solve` of `abs(x - 10) = 10 - x`, which the library leaves as it is | `status` `solved` | `declined` |
+| `am_domain_check` of `1 / (x - 7)` | no `conditions`, no point in `undefined_at` | `not x = 7`, and `x = 7` |
+| `am_compare_numeric` of `0` and `x` from 0 to 1, `max_relative_error` | `0` | `null` |
+
+---
+
 ## 2.11.13 — since 2.11.12
 
 ### A limit with a constant that no digits tell from 1 or 0 is left as written
