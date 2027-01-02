@@ -21,6 +21,16 @@ public sealed class VerdictTest
 
     private static JsonObject Verify(string left, string right) => Ask("am_verify_equal", new { left, right });
 
+    private const int AnHour = 3_600_000;
+
+    /// <summary>An answer where every check after it is given this long, whatever the machine.</summary>
+    private static JsonObject WithForEachCheck(int milliseconds, Func<JsonObject> ask)
+    {
+        Guard.MillisecondsForACheck.Value = milliseconds;
+        try { return ask(); }
+        finally { Guard.MillisecondsForACheck.Value = null; }
+    }
+
     private static string[] Listed(JsonNode? array) => [.. array!.AsArray().Select(item => item!.ToString())];
 
     // Each differs on a part of the real line, or by less than a tolerance.
@@ -37,6 +47,9 @@ public sealed class VerdictTest
     [InlineData("sin(x)", "sin(x) + 10^(-40)")]
     [InlineData("e^(pi * sqrt(163))", "262537412640768744")]
     [InlineData("e^(-10^7 * x)", "0")]
+    [InlineData("e^(floor(x) + x * sgn(x))", "e^(floor(x) + x)")]
+    [InlineData("sgn(floor(arctan(1 / (150/7 + 2 * x))))", "sgn(floor(pi / 2 - arctan(150/7 + 2 * x)))")]
+    [InlineData("arcsin(sin(x / 1000)) + 3 * x^3", "x / 1000 + 3 * x^3")]
     public void UnequalIsSaidWithAPoint(string left, string right)
     {
         var answer = Verify(left, right);
@@ -163,7 +176,7 @@ public sealed class VerdictTest
     [InlineData("x^n", "not n = -1")]
     public void AnAntiderivativeNamesWhatItAsksOfTheOtherVariables(string expression, string condition)
     {
-        var answer = Ask("am_integrate", new { expression, variable = "x" });
+        var answer = WithForEachCheck(AnHour, () => Ask("am_integrate", new { expression, variable = "x" }));
         Assert.True((bool?)answer["verified"]);
         Assert.Equal("proved", answer.Field("verification"));
         Assert.Contains(condition, Listed(answer["conditions"]));
@@ -176,6 +189,62 @@ public sealed class VerdictTest
         Assert.True((bool?)answer["verified"]);
         Assert.Equal("no_difference_found", answer.Field("verification"));
         Assert.Contains("not a proof", answer.Field("verification_method"));
+    }
+
+    [Fact]
+    public void AnAntiderivativeIsGivenWithoutTimeToCheckIt()
+    {
+        var answer = WithForEachCheck(0, () => Ask("am_integrate", new { expression = "1 / (2 + cos(x))", variable = "x", from = "0", to = "2 * pi" }));
+        Assert.Equal("solved", answer.Field("status"));
+        Assert.Contains("arctan", answer.Field("result"));
+        Assert.Equal("2/3 * sqrt(3) * pi", answer.Field("definite_value"));
+        Assert.Null(answer["verified"]);
+        Assert.Equal("none", answer.Field("verification"));
+        Assert.Contains("in the time for it", answer.Field("verification_method"));
+    }
+
+    // To simplify the difference takes longer than there is for the whole question. Its size says so, and no clock.
+    [Fact]
+    public void ALargeAntiderivativeIsSampledAndNotProved()
+    {
+        var answer = WithForEachCheck(AnHour, () => Ask("am_integrate", new { expression = "1 / (1 + x^8)", variable = "x" }));
+        Assert.Equal("solved", answer.Field("status"));
+        Assert.Equal("no_difference_found", answer.Field("verification"));
+    }
+
+    [Theory]
+    [InlineData("(x + 1)^2", "x^2 + 2 * x + 1")]
+    [InlineData("x", "x + 1")]
+    public void AComparisonWithoutTimeShowsNothing(string left, string right)
+    {
+        var verified = WithForEachCheck(0, () => Verify(left, right));
+        Assert.Equal("unknown", verified.Field("verdict"));
+        Assert.Null(verified["equal"]);
+
+        var steps = WithForEachCheck(0, () => Ask("am_check_steps", new { steps = new[] { left, right } }));
+        Assert.Null(steps["all_steps_valid"]);
+        Assert.Equal(["1"], Listed(steps["unproved_steps"]));
+    }
+
+    [Fact]
+    public void WhatWasFoundIsGivenWithoutTimeForWhatIsSaidBesideIt()
+    {
+        var equal = WithForEachCheck(0, () => Ask("am_are_equal", new { left = "x + x", right = "2 * x" }));
+        Assert.Equal("equal", equal.Field("verdict"));
+        Assert.Contains("not worked out", equal.Field("note"));
+
+        Assert.Equal("not_equal", WithForEachCheck(0, () => Ask("am_are_equal", new { left = "x", right = "2 * x" })).Field("verdict"));
+
+        var solved = WithForEachCheck(0, () => Ask("am_solve", new { constraints = new[] { "sin(x) = x" }, variable = "x" }));
+        Assert.Equal("solved", solved.Field("status"));
+        Assert.NotEmpty(solved["solutions"]!.AsArray());
+
+        var domain = WithForEachCheck(0, () => Ask("am_domain_check", new { expression = "ln(x) / (x - 7)" }));
+        Assert.Equal("solved", domain.Field("status"));
+        Assert.NotEmpty(domain["hazards"]!.AsArray());
+        Assert.Null(domain["real_where"]);
+        Assert.Contains("not worked out", domain.Field("conditions_note"));
+        Assert.Contains("nothing is said", domain.Field("reality_note"));
     }
 
     [Theory]

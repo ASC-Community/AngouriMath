@@ -74,6 +74,9 @@ internal sealed record Comparison
     /// </summary>
     public IReadOnlyList<Entity> Conditions { get; init; } = [];
 
+    /// <summary>Whether <see cref="Conditions"/> was worked out, rather than left empty for want of time.</summary>
+    public bool ConditionsAreKnown { get; init; } = true;
+
     /// <summary>Of <see cref="Conditions"/>, those of the right side alone: what a step to it loses.</summary>
     public IReadOnlyList<Entity> ConditionsOfTheRight { get; init; } = [];
 
@@ -94,54 +97,127 @@ internal sealed record Comparison
     /// <summary>At how many real points one side alone has a value.</summary>
     public int PointsOneSided { get; init; }
 
+    /// <summary>The first points where one side has a value and the other has none.</summary>
+    private IReadOnlyList<IReadOnlyDictionary<Variable, Entity>> OneSidedPoints { get; init; } = [];
+
     /// <summary>Whether no point with every variable positive shows a difference, and some agree.</summary>
     public bool AgreesOnPositives { get; init; }
 
     /// <summary>The digits two values that no enclosure tells apart agree to.</summary>
     public const int Digits = 50;
 
-    /// <summary>How long points are tried for, unless the caller says otherwise.</summary>
-    public const int Milliseconds = 6_000;
-
+    // What bounds the points is how much is evaluated, which is the same on every machine: nodes of
+    // the two sides, over the points. The clock is for what takes long all the same.
     private const int MostPoints = 160;
+    private const int NodesOverAllPoints = 4_000;
+    public const int MillisecondsForThePoints = 2_000;
+    // Each of these points is compared to fifty digits, and the later ones by doubles where those do.
+    private const int PointsToEveryDigit = 24;
+    // Points compared as two decimals of a hundred digits, for want of an enclosure: the gamma function.
+    private const int PointsByDecimals = 10;
     private const int MostDigits = 1000;
 
     // Decimals without an enclosure: what differs by more than this is different, and what agrees
     // to half the evaluator's digits agrees. Between the two nothing is said, since a special
     // function is not computed to every digit it prints.
     private const double ToleranceOfADifference = 1e-6;
+    private const double ToleranceOfDoubles = 1e-9;
 
     /// <summary>
-    /// Compares the two, trying points for at most <paramref name="milliseconds"/>. The time only
-    /// bounds how many points are tried, and the answer says how many were.
+    /// How much a comparison may cost. It is never more than asked for: what is not reached is not
+    /// shown, and the verdict says so.
     /// </summary>
-    public static Comparison Of(Entity left, Entity right, int milliseconds = Milliseconds)
+    /// <param name="Milliseconds">For everything together.</param>
+    /// <param name="MillisecondsPerPart">For one part of it: the conditions, or one simplification.</param>
+    /// <param name="LargestToSimplify">The nodes of a difference that is still simplified, which is the proof, and
+    /// searched for the places where a side bends or jumps.</param>
+    /// <param name="FewestPoints">How many points are tried, if the clock lets them, however large the two are.</param>
+    /// <param name="ShowsTheDifference">Whether the simplified difference is part of the answer, and not only the proof.</param>
+    public sealed record Effort(int Milliseconds, int MillisecondsPerPart, int LargestToSimplify, int FewestPoints, bool ShowsTheDifference)
     {
-        // 1 / 0 is not equal to itself: neither side is anything.
-        if (HasNoValueAnywhere(left) || HasNoValueAnywhere(right))
-            return new() { Verdict = Verdict.Unknown, Difference = MathS.NaN, SimplifiedToZero = false };
-        if (left.Equals(right))
-            return new() { Verdict = Verdict.Equal, Difference = 0, SimplifiedToZero = true };
+        /// <summary>Of a question whether two expressions are equal. The comparison is the answer.</summary>
+        public static readonly Effort OfAQuestion = new(Guard.DefaultTimeoutMs, Guard.DefaultTimeoutMs, int.MaxValue, 30, true);
 
-        var difference = Simplified(left - right);
-        var zero = Numeric.IsZero(difference);
-        var (conditions, ofTheRight) = ConditionsOf(left, right, zero ? difference : 0, real: true);
+        /// <summary>Of a check of an answer that was found already, which is worth less than the answer.</summary>
+        public static readonly Effort OfAnAnswer = new(3_000, 400, 150, 8, false);
+    }
+
+    private sealed record Simplification(Entity Difference, bool IsZero);
+
+    private sealed record Domains(List<Entity> Conditions, List<Entity> OfTheRight, bool HasNoValue);
+
+    /// <summary>
+    /// Compares the two. Each part has a thread and a bound of its own, so that one the library does
+    /// not come back from loses what it would have shown and nothing else.
+    /// </summary>
+    public static Comparison Of(Entity left, Entity right, Effort effort)
+    {
+        var clock = Stopwatch.StartNew();
+        int Left() => Math.Clamp(effort.Milliseconds - (int)clock.ElapsedMilliseconds, 0, effort.MillisecondsPerPart);
+
+        var difference = left - right;
+        var (raw, zero) = (difference, false);
+        var isSmall = raw.Nodes.Count() <= effort.LargestToSimplify;
+
+        var domains = Guard.Check(() =>
+        {
+            var (all, ofTheRight) = ConditionsOf(left, right, 0, real: true);
+            return new Domains(all, ofTheRight, HasNoValueAnywhere(left) || HasNoValueAnywhere(right));
+        }, Left());
+
+        // 1 / 0 is not equal to itself: neither side is anything.
+        if (domains is { HasNoValue: true })
+            return new() { Verdict = Verdict.Unknown, Difference = MathS.NaN, SimplifiedToZero = false };
+        if (left.Equals(right) && domains is not null)
+            return new() { Verdict = Verdict.Equal, Difference = 0, SimplifiedToZero = true };
+        List<Entity>? conditions = domains?.Conditions, ofTheRight = domains?.OfTheRight;
 
         // A derivative or an integral has a value once it is carried out.
-        var sides = new Sides(CarriedOut(left), CarriedOut(right), Numeric.Strip(difference));
-        var found = Search(sides, conditions, milliseconds);
+        var carriedOut = Guard.Check(() => Tuple.Create(CarriedOut(left, isSmall), CarriedOut(right, isSmall)), Left());
+
+        // False where it was not simplified at all.
+        bool Simplify(Func<Entity> expression)
+        {
+            var done = Guard.Check(() =>
+            {
+                var simplified = Simplified(expression());
+                return new Simplification(simplified, Numeric.IsZero(simplified));
+            }, Left());
+            if (done is null) return false;
+            if (done.IsZero || !zero) (difference, zero) = (done.Difference, done.IsZero);
+            return true;
+        }
+
+        var isSimplified = effort.ShowsTheDifference && Simplify(() => raw);
+        var found = Searched(new Sides(carriedOut?.Item1 ?? left, carriedOut?.Item2 ?? right, Numeric.Strip(difference)), effort,
+            inFull: isSmall, Math.Max(0, effort.Milliseconds - (int)clock.ElapsedMilliseconds));
+
+        if (!isSimplified && found.Witness is null && !effort.ShowsTheDifference && isSmall)
+            isSimplified = Simplify(() => raw);
 
         // Simplify keeps a product it finds tidier, and x * (-1/2 + (1 + 2 * ln(x)) / 2 - ln(x)) is 0.
-        if (!zero && found.Witness is null && Simplified(difference.Expand()) is var expanded && Numeric.IsZero(expanded))
+        if (isSimplified && !zero && found.Witness is null && difference.Nodes.Count() <= LargestToExpand)
         {
-            (difference, zero) = (expanded, true);
-            (conditions, ofTheRight) = ConditionsOf(left, right, difference, real: true);
+            var kept = difference;
+            Simplify(() => kept.Expand());
+            if (!zero) difference = kept;
         }
+
+        // What the simplification to 0 rested on is a condition as well.
+        if (zero && difference is Providedf && Guard.Check(() => ConditionsOf(left, right, difference, real: true).ToTuple(), Left()) is var all)
+            (conditions, ofTheRight) = (all?.Item1, all?.Item2);
+
+        // A point where one side has no value and no condition says so.
+        var unexplained = found.PointsOneSided == 0 ? null
+            : Guard.Check(() => found.OneSidedPoints.Where(point => !(conditions ?? []).Any(condition => FailsAt(condition, point))).Take(1).ToList(), Left());
+        var oneSided = unexplained?.FirstOrDefault();
 
         // Simplify answers for complex values as well, so a complex point against it is evidence
         // against the simplification, and what is left is the points. And where one side or the
-        // other has no value at every point tried, agreeing where both have one says nothing.
-        var shown = zero && found is { Witness: null, ComplexWitness: null, OneSided: null }
+        // other has no value at every point tried, agreeing where both have one says nothing. An
+        // equality whose conditions are not known is not called one.
+        var shown = zero && conditions is not null && found is { Witness: null, ComplexWitness: null }
+            && (found.PointsOneSided == 0 || unexplained is { Count: 0 })
             && (found.PointsAgreeing > 0 || found.PointsOneSided == 0);
         var verdict = found.Witness is not null ? Verdict.NotEqual
             : shown ? Verdict.Equal
@@ -154,9 +230,24 @@ internal sealed record Comparison
             Verdict = verdict,
             Difference = difference,
             SimplifiedToZero = zero,
-            Conditions = conditions,
-            ConditionsOfTheRight = ofTheRight,
+            OneSided = oneSided,
+            Conditions = conditions ?? [],
+            ConditionsAreKnown = conditions is not null,
+            ConditionsOfTheRight = ofTheRight ?? [],
         };
+    }
+
+    private const int LargestToExpand = 60;
+
+    /// <summary>
+    /// The search, <paramref name="inFull"/> with the places where a side bends or jumps and with
+    /// complex points, and where it is stopped within a point, what the points before that one showed.
+    /// </summary>
+    private static Comparison Searched(Sides sides, Effort effort, bool inFull, int milliseconds)
+    {
+        var allowed = Math.Min(milliseconds, MillisecondsForThePoints);
+        var soFar = new SoFar<Comparison>(new() { Verdict = Verdict.Unknown, Difference = sides.Difference, SimplifiedToZero = false });
+        return Guard.Check(() => Search(sides, PointsFor(sides, effort), inFull, allowed, soFar), allowed + allowed / 2) ?? soFar.Value;
     }
 
     private sealed record Sides(Entity Left, Entity Right, Entity Difference)
@@ -178,11 +269,11 @@ internal sealed record Comparison
         catch (Exception failure) when (failure is not OperationCanceledException) { return expression; }
     }
 
-    private static Entity CarriedOut(Entity side)
+    private static Entity CarriedOut(Entity side, bool simplify = true)
     {
         if (!side.Nodes.Any(node => node is CalculusOperator)) return side;
         var carried = side.InnerSimplified;
-        return carried.Nodes.Any(node => node is CalculusOperator) ? Simplified(carried) : carried;
+        return simplify && carried.Nodes.Any(node => node is CalculusOperator) ? Simplified(carried) : carried;
     }
 
     // ---------------------------------------------------------------- conditions
@@ -288,7 +379,7 @@ internal sealed record Comparison
                 .ToDictionary(i => variables[i], i => values[(offset + 3 * i) % values.Length]);
     }
 
-    private static IEnumerable<Dictionary<Variable, Entity>> RealPoints(Sides sides, List<Variable> variables)
+    private static IEnumerable<Dictionary<Variable, Entity>> RealPoints(Sides sides, List<Variable> variables, bool inFull)
     {
         if (variables.Count == 0)
         {
@@ -298,14 +389,15 @@ internal sealed record Comparison
         var given = new HashSet<string>();
         foreach (var point in Rotated(variables, Positives)
             .Concat(Rotated(variables, [.. Reals.Take(5)]))
-            .Concat(PointsOfInterest(sides, variables))
+            .Concat(inFull ? PointsOfInterest(sides, variables) : [])
             .Concat(Rotated(variables, [.. Reals.Skip(5)])))
             if (given.Add(string.Join(", ", variables.Select(variable => point[variable].Evaled.Stringize()))))
                 yield return point;
     }
 
     /// <summary>
-    /// One variable at a time where something happens to either side, the others at a fixed value.
+    /// One variable at a time where something happens to either side, the others at a fixed value. To
+    /// find the places takes more than the points do where the sides are large.
     /// </summary>
     private static IEnumerable<Dictionary<Variable, Entity>> PointsOfInterest(Sides sides, List<Variable> variables)
     {
@@ -427,37 +519,41 @@ internal sealed record Comparison
 
     // ---------------------------------------------------------------- the search
 
-    private static Comparison Search(Sides sides, List<Entity> conditions, int milliseconds)
+    private static Comparison Search(Sides sides, int mostPoints, bool inFull, int milliseconds, SoFar<Comparison> soFar)
     {
         var clock = Stopwatch.StartNew();
         var variables = VariablesOf(sides);
 
         PointOfDifference? witness = null, complexWitness = null;
-        IReadOnlyDictionary<Variable, Entity>? oneSided = null;
-        int agreeing = 0, undecided = 0, positive = 0, tried = 0, missing = 0;
+        var oneSided = new List<IReadOnlyDictionary<Variable, Entity>>();
+        int agreeing = 0, undecided = 0, positive = 0, tried = 0, missing = 0, byDecimals = 0;
         var agreesOnPositives = true;
-        var (left, right) = (sides.Left.DomainCondition, sides.Right.DomainCondition);
+        (Entity Left, Entity Right)? domains = null;
 
-        foreach (var (point, at, _) in CheapFirst(sides, variables))
+        // These have no enclosure either, and take no time.
+        var rounds = sides.Left.Nodes.Concat(sides.Right.Nodes).Any(node => node is Floorf or Ceilf or Roundf or Modf or Maxf or Minf);
+
+        foreach (var (point, at, isSlow) in CheapFirst(sides, variables, inFull))
         {
             // The first point is always tried, and after a witness only the positive ones, which
             // say whether the two part on the positives too.
             var isPositive = variables.Count > 0 && point.Values.All(value => value.Evaled is Number.Real { EDecimal.Sign: > 0 });
             if (witness is not null && !(isPositive && agreesOnPositives)) continue;
-            if (tried > 0 && (tried >= MostPoints || clock.ElapsedMilliseconds > milliseconds)) break;
+            if (tried > 0 && (isSlow && agreeing > 0 || tried >= mostPoints || byDecimals >= PointsByDecimals || clock.ElapsedMilliseconds > milliseconds)) break;
             tried++;
 
-            switch (At(at))
+            switch (At(at, toEveryDigit: tried <= PointsToEveryDigit))
             {
-                case (Finding.Agree, _):
+                case (Finding.Agree or Finding.AgreeAsDecimals, _) and (var how, _):
                     agreeing++;
+                    if (how == Finding.AgreeAsDecimals && !rounds) byDecimals++;
                     if (isPositive) positive++;
                     break;
                 // The value the library gives ln(0) is an infinity, and arctan(1 / ln(0)) has one then. It
                 // is nothing to compare: the expression has no value there.
-                case (Finding.Differ, _) when !HasAValueAt(left, point) || !HasAValueAt(right, point):
-                    break;
                 case (Finding.Differ, { } values):
+                    domains ??= (sides.Left.DomainCondition, sides.Right.DomainCondition);
+                    if (!HasAValueAt(domains.Value.Left, point) || !HasAValueAt(domains.Value.Right, point)) break;
                     witness ??= new(point, values.Left, values.Right, values.Difference, IsSlight(at));
                     if (isPositive) agreesOnPositives = false;
                     break;
@@ -466,28 +562,35 @@ internal sealed record Comparison
                     break;
                 case (Finding.OneSided, _):
                     missing++;
-                    if (oneSided is null && !conditions.Any(condition => FailsAt(condition, point))) oneSided = point;
+                    if (oneSided.Count < 12) oneSided.Add(point);
                     break;
             }
+            soFar.Value = Found();
         }
 
-        if (witness is null && variables.Count > 0)
+        // Evidence against a simplification to 0, which there is none of where the sides are large.
+        if (witness is null && inFull && variables.Count > 0)
             foreach (var point in Rotated(variables, Complexes))
             {
                 if (clock.ElapsedMilliseconds > milliseconds) break;
-                if (At(sides.At(point)) is not (Finding.Differ, { } values)) continue;
+                if (At(sides.At(point), toEveryDigit: true) is not (Finding.Differ, { } values)) continue;
                 complexWitness = new(point, values.Left, values.Right, values.Difference, IsSlight(sides.At(point)));
                 break;
             }
 
-        return new()
+        return Found();
+
+        Comparison Found() => new()
         {
             Verdict = Verdict.Unknown, Difference = sides.Difference, SimplifiedToZero = false,
-            Witness = witness, ComplexWitness = complexWitness, OneSided = oneSided,
+            Witness = witness, ComplexWitness = complexWitness, OneSidedPoints = [.. oneSided],
             PointsAgreeing = agreeing, PointsUndecided = undecided, PointsOneSided = missing,
             AgreesOnPositives = agreesOnPositives && positive > 0,
         };
     }
+
+    private static int PointsFor(Sides sides, Effort effort) =>
+        Math.Clamp(NodesOverAllPoints / (sides.Left.Nodes.Count() + sides.Right.Nodes.Count()), effort.FewestPoints, MostPoints);
 
     /// <summary>
     /// The value of one expression at the points a comparison of it would try, null where it has none.
@@ -498,10 +601,11 @@ internal sealed record Comparison
         var clock = Stopwatch.StartNew();
         var carriedOut = CarriedOut(expression);
         var sides = new Sides(carriedOut, carriedOut, 0);
+        var mostPoints = PointsFor(sides, Effort.OfAQuestion);
         var tried = 0;
-        foreach (var (point, sidesAt, isSlow) in CheapFirst(sides, VariablesOf(sides)))
+        foreach (var (point, sidesAt, isSlow) in CheapFirst(sides, VariablesOf(sides), inFull: true))
         {
-            if (tried > 0 && (isSlow || tried >= MostPoints || clock.ElapsedMilliseconds > Milliseconds)) yield break;
+            if (tried > 0 && (isSlow || tried >= mostPoints || clock.ElapsedMilliseconds > MillisecondsForThePoints)) yield break;
             tried++;
             var at = sidesAt.Left;
             if (ValueOf(at.Evaled) is { } value) yield return (point, value);
@@ -532,20 +636,22 @@ internal sealed record Comparison
     /// <summary>
     /// The points, those at which a power has a large exponent last and no longer than
     /// <see cref="MillisecondsForLargeExponents"/>: <c>e^(1000 + 1/3)</c> to a hundred digits takes long,
-    /// and seconds inside another function. Left out where an exponent is out of reach of the decimals,
-    /// and where the two sides agree as far as doubles go.
+    /// and seconds inside another function. First of those the ones where doubles show a difference. Slow
+    /// are those that doubles do not reach, which are worth it only where nothing else could be compared.
+    /// Left out where an exponent is out of reach of the decimals, and where the two agree as far as doubles go.
     /// </summary>
-    private static IEnumerable<(Dictionary<Variable, Entity> Point, Sides At, bool IsSlow)> CheapFirst(Sides sides, List<Variable> variables)
+    private static IEnumerable<(Dictionary<Variable, Entity> Point, Sides At, bool IsSlow)> CheapFirst(Sides sides, List<Variable> variables, bool inFull)
     {
         var later = new List<(Dictionary<Variable, Entity>, Sides, bool)>();
-        foreach (var point in RealPoints(sides, variables))
+        foreach (var point in RealPoints(sides, variables, inFull))
         {
             var at = sides.At(point);
             var exponent = Math.Max(LargestExponent(at.Left), LargestExponent(at.Right));
             if (exponent <= LargeExponent) yield return (point, at, false);
             else if (exponent > ExponentOutOfReach) continue;
-            else if (IntervalEvaluation.Of(at.Left) is not { } left || IntervalEvaluation.Of(at.Right) is not { } right
-                || IntervalEvaluation.Agree(left, right, 0) == false) later.Add((point, at, true));
+            else if (IntervalEvaluation.Of(at.Left) is not { } left || IntervalEvaluation.Of(at.Right) is not { } right)
+                later.Add((point, at, true));
+            else if (IntervalEvaluation.Agree(left, right, 0) == false) later.Insert(0, (point, at, false));
         }
         var clock = Stopwatch.StartNew();
         foreach (var point in later)
@@ -558,22 +664,23 @@ internal sealed record Comparison
             .Select(power => IntervalEvaluation.Of(power.Exponent) is { } exponent
                 ? Math.Max(exponent.Re.Magnitude, exponent.Im.Magnitude)
                 // Past the doubles where there is a large exponent in it, and otherwise not read by the
-                // intervals, which is not to say that it is large.
-                : LargestExponent(power.Exponent) > LargeExponent ? double.PositiveInfinity : LargeExponent + 1)
+                // intervals, which is not to say that it is large: floor(x) is not.
+                : LargestExponent(power.Exponent) > LargeExponent ? double.PositiveInfinity
+                : ValueOf(power.Exponent.Evaled) is { } value ? Magnitude(value).ToDouble() : 0)
             .DefaultIfEmpty(0).Max();
     }
 
-    private enum Finding { Agree, Differ, Undecided, OneSided, NoValue }
+    private enum Finding { Agree, AgreeAsDecimals, Differ, Undecided, OneSided, NoValue }
 
     /// <summary>Whether the two have different values at the point.</summary>
     public static bool DifferAt(Entity left, Entity right, IReadOnlyDictionary<Variable, Entity> point) =>
-        At(new Sides(CarriedOut(left), CarriedOut(right), 0).At(point)).Item1 == Finding.Differ;
+        At(new Sides(CarriedOut(left), CarriedOut(right), 0).At(point), toEveryDigit: true).Item1 == Finding.Differ;
 
-    private static (Finding, (string Left, string Right, string Difference)?) At(Sides at)
+    private static (Finding, (string Left, string Right, string Difference)?) At(Sides at, bool toEveryDigit)
     {
         try
         {
-            return CompareValues(at);
+            return CompareValues(at, toEveryDigit);
         }
         // A point the library cannot evaluate says nothing about the others.
         catch (Exception failure) when (failure is not OperationCanceledException)
@@ -582,53 +689,62 @@ internal sealed record Comparison
         }
     }
 
-    private static (Finding, (string, string, string)?) CompareValues(Sides at)
+    private static (Finding, (string, string, string)?) CompareValues(Sides at, bool toEveryDigit)
     {
-        var (left, right) = (at.Left.Evaled, at.Right.Evaled);
-        if (ValueOf(left) is not { } l)
-            return (ValueOf(right) is not null && HasNoValue(at.Left, left) ? Finding.OneSided : Finding.NoValue, null);
-        if (ValueOf(right) is not { } r)
-            return (HasNoValue(at.Right, right) ? Finding.OneSided : Finding.NoValue, null);
-
         // Two rational numbers are equal or they are not.
         if (ExactlyOf(at.Left) is { } exactLeft && ExactlyOf(at.Right) is { } exactRight)
             return exactLeft == exactRight ? (Finding.Agree, null)
                 : (Finding.Differ, (exactLeft.Stringize(), exactRight.Stringize(), (exactLeft - exactRight).InnerSimplified.Stringize()));
 
-        var gap = l - r;
-        (string, string, string) Values(int digits) => (Shown(l, digits), Shown(r, digits), Shown(gap, 10));
-
+        // The enclosures first: where they hold both values, the evaluator's hundred digits of each
+        // are not needed to see that the two agree.
+        var written = at;
         at = new(ForTheEnclosures(at.Left), ForTheEnclosures(at.Right), ForTheEnclosures(at.Difference));
-        if (IntervalEvaluation.Of(at.Left) is { } roughLeft && IntervalEvaluation.Of(at.Right) is { } roughRight
-            && IntervalEvaluation.Agree(roughLeft, roughRight, 0) == false)
+        double? apartByDoubles = null;
+        (PreciseComplexInterval Left, PreciseComplexInterval Right)? sharp = null;
+        if (IntervalEvaluation.Of(at.Left) is { } roughLeft && IntervalEvaluation.Of(at.Right) is { } roughRight)
         {
             var apart = roughLeft - roughRight;
-            return BothReadingsDiffer(EDecimal.FromDouble(Math.Max(apart.Re.Mignitude, apart.Im.Mignitude)))
-                ? (Finding.Differ, Values(20)) : (Finding.Undecided, null);
+            if (IntervalEvaluation.Agree(roughLeft, roughRight, 0) == false)
+                apartByDoubles = Math.Max(apart.Re.Mignitude, apart.Im.Mignitude);
+            // Small of itself and not only beside the two: a difference of 1 is there next to 10^18 as well.
+            else if (!toEveryDigit && Math.Max(apart.Re.Magnitude, apart.Im.Magnitude) < ToleranceOfDoubles
+                && IntervalEvaluation.Agree(roughLeft, roughRight, ToleranceOfDoubles) == true)
+                return (Finding.Agree, null);
+        }
+        if (apartByDoubles is null)
+        {
+            if (PreciseEvaluation.Of(at.Left, Digits) is { } sharpLeft && PreciseEvaluation.Of(at.Right, Digits) is { } sharpRight)
+            {
+                if (PreciseEvaluation.Agree(sharpLeft, sharpRight, 0) != false)
+                    return ATinyDifference(at, sharpLeft, sharpRight)
+                        ?? (PreciseEvaluation.Agree(sharpLeft, sharpRight, 1e-30) == true ? (Finding.Agree, null) : (Finding.Undecided, null));
+                sharp = (sharpLeft, sharpRight);
+            }
         }
 
-        if (PreciseEvaluation.Of(at.Left, Digits) is not { } sharpLeft || PreciseEvaluation.Of(at.Right, Digits) is not { } sharpRight)
+        var (left, right) = (written.Left.Evaled, written.Right.Evaled);
+        if (ValueOf(left) is not { } l)
+            return (ValueOf(right) is not null && HasNoValue(written.Left, left) ? Finding.OneSided : Finding.NoValue, null);
+        if (ValueOf(right) is not { } r)
+            return (HasNoValue(written.Right, right) ? Finding.OneSided : Finding.NoValue, null);
+
+        var gap = l - r;
+        var values = (Shown(l, 20), Shown(r, 20), Shown(gap, 10));
+        if (apartByDoubles is { } least)
+            return BothReadingsDiffer(EDecimal.FromDouble(least)) ? (Finding.Differ, values) : (Finding.Undecided, null);
+
+        if (sharp is not { } enclosures)
         {
             var (separation, scale) = (Magnitude(gap), EDecimal.Max(Magnitude(l), Magnitude(r)));
             var relative = scale.IsZero ? EDecimal.Zero : separation.Divide(scale, EContext.ForPrecision(20));
-            return relative.CompareTo(EDecimal.FromDouble(ToleranceOfADifference)) > 0 && separation.CompareTo(AbsoluteTolerance) > 0 ? (Finding.Differ, Values(20))
-                : relative.CompareTo(AbsoluteTolerance) <= 0 || separation.CompareTo(AbsoluteTolerance) <= 0 ? (Finding.Agree, null)
+            return relative.CompareTo(EDecimal.FromDouble(ToleranceOfADifference)) > 0 && separation.CompareTo(AbsoluteTolerance) > 0 ? (Finding.Differ, values)
+                : relative.CompareTo(AbsoluteTolerance) <= 0 || separation.CompareTo(AbsoluteTolerance) <= 0 ? (Finding.AgreeAsDecimals, null)
                 : (Finding.Undecided, null);
         }
 
-        if (PreciseEvaluation.Agree(sharpLeft, sharpRight, 0) == false)
-            return BothReadingsDiffer(EDecimal.Max(Least(sharpLeft.Re, sharpRight.Re), Least(sharpLeft.Im, sharpRight.Im)))
-                ? (Finding.Differ, Values(20)) : (Finding.Undecided, null);
-
-        // The simplified difference can show one too small for these digits, as 10^(-60) is. The
-        // sides themselves confirm it, since a simplification alone is not believed.
-        if (PreciseEvaluation.Of(at.Difference, Digits) is { } tiny && !(tiny.Re.ContainsZero && tiny.Im.ContainsZero)
-            && DigitsToSee(tiny, sharpLeft) is { } enough
-            && PreciseEvaluation.Of(at.Left, enough) is { } finerLeft && PreciseEvaluation.Of(at.Right, enough) is { } finerRight
-            && PreciseEvaluation.Agree(finerLeft, finerRight, 0) == false)
-            return (Finding.Differ, (Shown(l, 20), Shown(r, 20), ValueOf(at.Difference.Evaled) is { } small ? Shown(small, 10) : at.Difference.Stringize()));
-
-        return PreciseEvaluation.Agree(sharpLeft, sharpRight, 1e-30) == true ? (Finding.Agree, null) : (Finding.Undecided, null);
+        return BothReadingsDiffer(EDecimal.Max(Least(enclosures.Left.Re, enclosures.Right.Re), Least(enclosures.Left.Im, enclosures.Right.Im)))
+            ? (Finding.Differ, values) : (Finding.Undecided, null);
 
         // The enclosures and the evaluator are two readings of one expression, and a difference that
         // only the enclosures show is a fault in one of them, not a difference.
@@ -637,6 +753,22 @@ internal sealed record Comparison
         static EDecimal Least(PreciseInterval a, PreciseInterval b) =>
             EDecimal.Max(EDecimal.Zero, EDecimal.Max(
                 a.Low.Subtract(b.High, EContext.ForPrecision(Digits)), b.Low.Subtract(a.High, EContext.ForPrecision(Digits))));
+    }
+
+    /// <summary>
+    /// The simplified difference can show one too small for the digits taken, as 10^(-60) is. The
+    /// sides themselves confirm it, since a simplification alone is not believed.
+    /// </summary>
+    private static (Finding, (string, string, string)?)? ATinyDifference(Sides at, PreciseComplexInterval sharpLeft, PreciseComplexInterval sharpRight)
+    {
+        if (at.Difference is Minusf(var left, var right) && left == at.Left && right == at.Right) return null;
+        if (PreciseEvaluation.Of(at.Difference, Digits) is { } tiny && !(tiny.Re.ContainsZero && tiny.Im.ContainsZero)
+            && DigitsToSee(tiny, sharpLeft) is { } enough
+            && PreciseEvaluation.Of(at.Left, enough) is { } finerLeft && PreciseEvaluation.Of(at.Right, enough) is { } finerRight
+            && PreciseEvaluation.Agree(finerLeft, finerRight, 0) == false
+            && ValueOf(at.Left.Evaled) is { } l && ValueOf(at.Right.Evaled) is { } r)
+            return (Finding.Differ, (Shown(l, 20), Shown(r, 20), ValueOf(at.Difference.Evaled) is { } small ? Shown(small, 10) : at.Difference.Stringize()));
+        return null;
     }
 
     private static bool IsSlight(Sides at) =>

@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Collections.Immutable;
 using AngouriMath;
 using AngouriMath.Core;
 using static AngouriMath.Entity;
@@ -98,7 +99,9 @@ internal static class Analysis
             .Distinct()];
 
     public sealed record RealityReport(
-        List<IReadOnlyDictionary<Variable, Entity>> ComplexAt, List<IReadOnlyDictionary<Variable, Entity>> UndefinedAt, int Sampled);
+        ImmutableList<IReadOnlyDictionary<Variable, Entity>> ComplexAt,
+        ImmutableList<IReadOnlyDictionary<Variable, Entity>> UndefinedAt,
+        int Sampled);
 
     /// <summary>
     /// Where does this expression stop being a real number? A result can be perfectly
@@ -106,14 +109,21 @@ internal static class Analysis
     /// </summary>
     public static RealityReport Reality(Entity e)
     {
-        var report = new RealityReport([], [], 0);
-        foreach (var (point, value) in Comparison.ValuesOf(e))
+        // What was seen before a point that takes too long is not lost to it.
+        var soFar = new SoFar<RealityReport>(new([], [], 0));
+        Guard.Check(() =>
         {
-            report = report with { Sampled = report.Sampled + 1 };
-            if (value is null) report.UndefinedAt.Add(point);
-            else if (!value.ImaginaryPart.EDecimal.IsZero) report.ComplexAt.Add(point);
-        }
-        return report;
+            foreach (var (point, value) in Comparison.ValuesOf(e))
+            {
+                var report = soFar.Value;
+                soFar.Value = new(
+                    value is { ImaginaryPart.EDecimal.IsZero: false } ? report.ComplexAt.Add(point) : report.ComplexAt,
+                    value is null ? report.UndefinedAt.Add(point) : report.UndefinedAt,
+                    report.Sampled + 1);
+            }
+            return soFar;
+        }, Comparison.MillisecondsForThePoints);
+        return soFar.Value;
     }
 
     /// <summary>
@@ -161,8 +171,17 @@ internal static class Analysis
     /// puts each side on the task it is actually good at. A wrong step is located, not just
     /// detected.
     /// </summary>
-    public static List<StepCheck> CheckSteps(List<Entity> steps) =>
-        [.. Enumerable.Range(1, steps.Count - 1).Select(i => new StepCheck(
-            i, steps[i - 1].Stringize(), steps[i].Stringize(),
-            Comparison.Of(steps[i - 1], steps[i], Math.Max(500, Comparison.Milliseconds / (steps.Count - 1)))))];
+    public static List<StepCheck> CheckSteps(List<Entity> steps)
+    {
+        // What one step does not use of its share is there for those after it.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var checks = new List<StepCheck>();
+        for (var i = 1; i < steps.Count; i++)
+        {
+            var share = (Comparison.Effort.OfAQuestion.Milliseconds - (int)clock.ElapsedMilliseconds) / (steps.Count - i);
+            checks.Add(new StepCheck(i, steps[i - 1].Stringize(), steps[i].Stringize(),
+                Comparison.Of(steps[i - 1], steps[i], Comparison.Effort.OfAQuestion with { Milliseconds = Math.Max(0, share) })));
+        }
+        return checks;
+    }
 }

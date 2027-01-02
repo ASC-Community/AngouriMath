@@ -132,6 +132,10 @@ with the error they leave.
 thread with a 64 MB stack, abandoned rather than killed on timeout, so neither a runaway search nor
 a deep recursion takes the server down.
 
+**A check has a budget of its own, after the answer.** What is checked or said beside an answer never costs
+the answer. A difference too large to simplify is only compared at points, and a check that does not finish
+leaves the answer with `verification` `none` or `no_difference_found`.
+
 ## Known limits
 
 - **LaTeX is output only.** Convert `\frac{a}{b}` to `a/b` before calling.
