@@ -202,7 +202,10 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var ranges = new Dictionary<Variable, Set>();
                 var apart = new List<Entity>();
                 foreach (var entry in entries)
-                    apart.AddRange(WithoutTheMembersWithNoValue(entry, WholeParametersOf(entry), ranges));
+                {
+                    var parameters = WholeParametersOf(entry);
+                    apart.AddRange(WithoutTheMembersWithNoValue(entry, parameters, DivisorsIn(entry, parameters), ranges));
+                }
                 return entries.Select(entry =>
                 {
                     var (value, condition) = entry is Providedf(var expression, var predicate) ? (expression, predicate) : (entry, null);
@@ -343,12 +346,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     plain.Add(root);
                     continue;
                 }
-                var ranges = new Dictionary<Variable, Set>();
-                var kept = WithoutTheMembersWithNoValue(root, parameters, ranges)
-                    .Aggregate(root, static (kept, apart) => kept is Providedf(var value, var condition)
-                        ? value.Provided(StatementSolver.Conjoined(condition, apart)) : kept.Provided(apart));
+                var kept = root;
+                Dictionary<Variable, Set>? ranges = null;
+                if (DivisorsIn(root, parameters) is { } divisors)
+                {
+                    ranges = new();
+                    foreach (var apart in WithoutTheMembersWithNoValue(root, parameters, divisors, ranges))
+                        kept = kept is Providedf(var value, var condition)
+                            ? value.Provided(StatementSolver.Conjoined(condition, apart)) : kept.Provided(apart);
+                }
                 var (named, indices) = Renamed(kept, parameters);
-                indices = indices.Select((index, at) => (index.Name, ranges[parameters[at]])).ToList();
+                if (ranges is not null)
+                    indices = indices.Select((index, at) => (index.Name, ranges[parameters[at]])).ToList();
                 if (families.FindIndex(family => family.Indices.SequenceEqual(indices)) is var at and >= 0)
                     families[at].Roots.Add(named);
                 else
@@ -386,19 +395,15 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// once is inverted. Any other is asked at the whole numbers nearest 0 only.
         /// </para>
         /// </remarks>
-        private List<Entity> WithoutTheMembersWithNoValue(Entity root, List<Variable> parameters, Dictionary<Variable, Set> ranges)
+        private List<Entity> WithoutTheMembersWithNoValue(Entity root, List<Variable> parameters, List<Entity>? divisors, Dictionary<Variable, Set> ranges)
         {
             foreach (var parameter in parameters)
                 if (!ranges.ContainsKey(parameter))
                     ranges[parameter] = sets![parameter];
             var apart = new List<Entity>();
-            if (parameters.Count == 0)
-                return apart;
-            var value = root is Providedf(var expression, _) ? expression : root;
-            List<Entity>? divisors = null;
-            AddDivisors(value);
             if (divisors is null)
                 return apart;
+            var value = root is Providedf(var expression, _) ? expression : root;
 
             var names = new Dictionary<Variable, Entity>();
             foreach (var name in value.Vars)
@@ -445,11 +450,23 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             ? there.Substitute(rest.ToDictionary(static other => other, static _ => (Entity)Integer.One)) : there)))
                     apart.Add(!divisor.EqualTo(Integer.Zero));
             return apart;
+        }
+
+        /// <summary>
+        /// The divisors in <paramref name="root"/>, and what the logarithms in it are of, that one of <paramref name="parameters"/> is in and no other name,
+        /// taken apart into factors. <see langword="null"/> where there are none, as in most families: <c>arcsin(a) + 2 pi n</c> leaves nothing out.
+        /// </summary>
+        private static List<Entity>? DivisorsIn(Entity root, List<Variable> parameters)
+        {
+            List<Entity>? divisors = null;
+            if (parameters.Count > 0)
+                AddDivisors(root is Providedf(var value, _) ? value : root, parameters, ref divisors);
+            return divisors;
 
             // A root can be thousands of nodes beside its parameter, so only what holds one is read.
-            void AddDivisors(Entity node)
+            static void AddDivisors(Entity node, List<Variable> parameters, ref List<Entity>? divisors)
             {
-                if (node is Variable || !HoldsAParameter(node))
+                if (node is Variable || !HoldsAParameter(node, parameters))
                     return;
                 if ((node switch
                     {
@@ -458,12 +475,13 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         Logf(_, var antilogarithm) => antilogarithm,
                         _ => null,
                     }) is { } zero)
-                    AddFactors(zero);
-                foreach (var child in node.DirectChildren)
-                    AddDivisors(child);
+                    AddFactors(zero, parameters, ref divisors);
+                var children = node.DirectChildren;
+                for (var i = 0; i < children.Count; i++)
+                    AddDivisors(children[i], parameters, ref divisors);
             }
 
-            bool HoldsAParameter(Entity node)
+            static bool HoldsAParameter(Entity node, List<Variable> parameters)
             {
                 foreach (var parameter in parameters)
                     if (node.ContainsNode(parameter))
@@ -473,24 +491,27 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
 
             // The factors a divisor is 0 with, those without a name of the caller's: a (pi n) is 0 at n = 0 whatever a is, and where
             // a + 2 pi n is 0 is for a to say. A name can stand beside constants of thousands of nodes, which are not evaluated for it.
-            void AddFactors(Entity divisor)
+            static void AddFactors(Entity divisor, List<Variable> parameters, ref List<Entity>? divisors)
             {
-                if (!HoldsAParameter(divisor))
+                if (!HoldsAParameter(divisor, parameters))
                     return;
                 switch (divisor)
                 {
                     case Mulf(var one, var other):
-                        AddFactors(one);
-                        AddFactors(other);
+                        AddFactors(one, parameters, ref divisors);
+                        AddFactors(other, parameters, ref divisors);
                         break;
                     case Divf(var dividend, _):
-                        AddFactors(dividend);
+                        AddFactors(dividend, parameters, ref divisors);
                         break;
                     case Powf(var @base, Real { IsPositive: true }):
-                        AddFactors(@base);
+                        AddFactors(@base, parameters, ref divisors);
                         break;
                     default:
-                        if (divisor.Vars.All(parameters.Contains) && (divisors ??= new()).IndexOf(divisor) < 0)
+                        foreach (var name in divisor.Vars)
+                            if (!parameters.Contains(name))
+                                return;
+                        if ((divisors ??= new()).IndexOf(divisor) < 0)
                             divisors.Add(divisor);
                         break;
                 }
