@@ -42,6 +42,36 @@ A not-equal written `<>` is read as `not (a = b)`, and printed that way.
 
 ## 2.11.14 — since 2.11.13
 
+### A system keeps the solutions at a single value of one unknown
+
+**Silent.** `sqrt(x*y) = 0` has the root `y = 0`, and at `x = 0` every `y` is one. Such values were not looked for, so a system lost the
+solutions there. Now it has them, or is left unsolved (`null`) where they are not found.
+
+| System over the reals | Was (2.11.13) | Now |
+|---|---|---|
+| `sqrt(x*y) = 0; x + y = 4` | `[[4, 0]]` | `[[0, 4], [4, 0]]` |
+| `sqrt(x^2 + y^2) = x + y; x + y = 2` | `[[2, 0]]` | `[[0, 2], [2, 0]]` |
+| `x^y = 1; x + y = 3` | `[[1, 2], [3, 0]]` | `[[1, 2], [-1, 4], [3, 0]]` |
+| `x = 2; x*abs(y) = y*abs(x)` | `[[2, 0]]` | `null` |
+| `sqrt(x^2 + y^2) = x - y; sqrt(y^2) = y` | `[[t_1, 0]]` for `t_1 >= 0`, which is right | `null` |
+
+### A root has a value, and the equation has one there
+
+**Silent.**
+
+| Solved | Was (2.11.13) | Now |
+|---|---|---|
+| `cos(x/x^2) = 1` | `{ }` | `1 / (2 * pi * n)` for `n in ZZ \ { 0 }` |
+| `cos(a/x) = 1`, over the reals | `a / (2 * pi * n)` for every whole `n` | the same for `n in ZZ \ { 0 }` |
+| `(abs(x) - x)*sqrt(5 - x) = 0`, over the reals | `[0; +oo)` | `[0; 5]` |
+| `0*ln(x) = 0`, over the reals | every number but 0 | `(0; +oo)` |
+| `sqrt(y)*(x - 1) = 0; y = x - 2`, over the reals | `[[2, 0], [1, -1]]` | `[[2, 0]]` |
+
+### The ends of a numerical search are not the ends of the solutions
+
+**Silent.** Over the reals `floor(x) = x` was `{ -10, -9, ..., 10 }`, the whole numbers in the range that is searched. It is left unsolved,
+and so is `floor(x) = y; x^2 = y^2`.
+
 ### The MCP server calls two expressions equal only where that was shown
 
 **Silent.** `am_verify_equal` and `am_check_steps` sampled positive numbers and took a difference below a tolerance for none. Now `equal` is
