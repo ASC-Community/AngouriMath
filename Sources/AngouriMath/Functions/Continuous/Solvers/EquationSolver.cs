@@ -33,9 +33,9 @@ namespace AngouriMath.Functions.Algebra
             => NumericalSolving.SearchedRoots.UnlessNothingIsLeft(equation, x, static (equation, x) => StatementSolver.InTheCodomain(
                 SolutionParameters.Bound((equation, x), static question
                     => SolutionParameters.WithItsNamesReal(question.equation, question.x, () =>
-                        StatementSolver.WhereTheEquationHasARealValue(StatementSolver.WhereTheFamiliesAreReal(
+                        StatementSolver.WhereARangeHasARealValue(StatementSolver.WhereTheEquationHasARealValue(StatementSolver.WhereTheFamiliesAreReal(
                             SolutionParameters.WithoutRootsRealNowhere(Solve(question.equation, question.x), question.equation, question.x),
-                            question.equation, question.x), question.equation, question.x))),
+                            question.equation, question.x), question.equation, question.x), question.equation, question.x))),
                 equation is Equalsf(var left, var right) ? left - right : equation, x))!;
 
         /// <summary>
@@ -352,9 +352,43 @@ namespace AngouriMath.Functions.Algebra
                         unchanged = false;
                         break;
                 }
+            if (rows.RemoveAll(row => IsWhereAnEquationIsNotReal(row, written, variables)) > 0)
+                unchanged = false;
             if (rows.Count == 0)
                 return null;
             return unchanged ? solved : new MatrixBuilder(rows, solved.ColumnCount).ToMatrix();
+        }
+
+        /// <summary>
+        /// Whether <paramref name="row"/>, of numbers, is where one of the equations <paramref name="written"/> has no real value:
+        /// <c>sqrt(x - 1) (y - x) = 0</c>, <c>x y = 5</c> holds at <c>(-sqrt(5), -sqrt(5))</c> over the complex numbers alone, as
+        /// <c>sqrt(x - 1)</c> is not real there. What one equation asks of its roots, a system asks of its rows.
+        /// https://github.com/asc-community/AngouriMath/issues/2956
+        /// </summary>
+        private static bool IsWhereAnEquationIsNotReal(List<Entity> row, List<Entity> written, Variable[] variables)
+        {
+            var values = row.Select(static entry => entry is Providedf(var value, _) ? value : entry).ToList();
+            if (values.Any(static value => value.Vars.Any()))
+                return false;
+            var at = variables.Zip(values, static (name, value) => (name, value)).ToDictionary(static pair => pair.name, static pair => pair.value);
+            return written.Any(equation =>
+                // Whether a negative base has a real logarithm anywhere is not read here.
+                !equation.Nodes.Any(static node => node is Logf(var @base, _) && @base.Vars.Any())
+                && Fails((equation is Equalsf(var left, var right) ? left - right : equation).DomainConditionIn(Core.Domain.Real)));
+
+            bool Fails(Entity condition) => condition switch
+            {
+                Andf(var one, var other) => Fails(one) || Fails(other),
+                GreaterOrEqualf(var more, var less) => IsBelow(more - less),
+                Greaterf(var more, var less) => IsBelow(more - less),
+                LessOrEqualf(var less, var more) => IsBelow(more - less),
+                Lessf(var less, var more) => IsBelow(more - less),
+                _ => false,
+            };
+
+            // A root of decimals, or one at the end of a range, is a rounding away from it at most.
+            bool IsBelow(Entity difference)
+                => difference.Vars.Any() && difference.Substitute(at).Evaled is Real { IsFinite: true } value && value.EDecimal.ToDouble() < -1e-9;
         }
 
         /// <summary>
@@ -1035,7 +1069,7 @@ namespace AngouriMath.Functions.Algebra
                     return withoutIt;
                 // A family that comes as an indexed union is a row with a parameter for its index.
                 if (SolutionParameters.Each(solutions, nameSource + equations[0]) is { } els)
-                    return els.Select(sol => new List<Entity> { sol }).ToList();
+                    return ledger is not null && NonSquareSystemSolver.HasOtherRootsAtAMember(equations[0], var, els) ? null : els.Select(sol => new List<Entity> { sol }).ToList();
                 // Nothing is left to constrain `var`, so every value of it extends to a solution
                 // of the system rather than none of them doing so. Reporting no solutions here is
                 // what made a solvable system come back as null from SolveSystem --
@@ -1093,6 +1127,7 @@ namespace AngouriMath.Functions.Algebra
             // A candidate whose rest is declined that way is passed over as well, rather than read as
             // undecided, which would leave no candidate after it to answer.
             var unsolved = false;
+            var withoutARoot = new List<int>();
             var skippedUnsolved = false;
             var toldNone = false;
             // Where NonSquareSystemSolver.ReadsTheDivisors, the candidates whose roots divide by another unknown
@@ -1108,8 +1143,16 @@ namespace AngouriMath.Functions.Algebra
                     if (SolutionParameters.Each(solved, nameSource + equations[i]) is not { Count: > 0 } sols)
                     {
                         // An empty list is a root in no value, which is passed over as above; all
-                        // of CC is an equation `var` cancels from.
-                        if (solved is not FiniteSet && solved != MathS.Sets.C)
+                        // of CC is an equation `var` cancels from. A root in no value, whatever another unknown in
+                        // the equation is, leaves out single values of that one, and where there are solutions at those says
+                        // none as little as one left unsolved does: sqrt(x^2 + y^2) = abs(x) for x has none but at y = 0, where over the
+                        // reals every x is one. https://github.com/asc-community/AngouriMath/issues/3144
+                        if (solved is FiniteSet)
+                        {
+                            if (Contains(equations[i], remainingVars))
+                                withoutARoot.Add(i);
+                        }
+                        else if (solved != MathS.Sets.C)
                             unsolved = true;
                         continue;
                     }
@@ -1136,13 +1179,12 @@ namespace AngouriMath.Functions.Algebra
                             if (!again && exactSystem && NonSquareSystemSolver.ReadsTheDivisors)
                                 order.Add(i);
                         }
-                        else if (degenerate is not null)
-                        {
-                            if (NonSquareSystemSolver.SolveOrNone(degenerate, unknowns, ledger, generic: true) is { } found)
-                                result.AddRange(found);
-                            else
-                                told = false;
-                        }
+                        else
+                            foreach (var system in degenerate)
+                                if (NonSquareSystemSolver.SolveOrNone(system, unknowns, ledger, generic: true) is { } found)
+                                    result.AddRange(found);
+                                else
+                                    told = false;
                     }
                     foreach (var sol in told ? sols : new List<Entity>())
                     {
@@ -1203,13 +1245,32 @@ namespace AngouriMath.Functions.Algebra
             // other one was left unsolved, another unknown may be told first, from an equation
             // `var` is not in, as x is 0 from x: then y + ln(y) = ln(2) + 4 has no other unknown
             // in it, and is solved.
-            if (!firstUndecided && inDecimals is null && (unsolved || skippedUnsolved) && !toldNone)
+            if (!firstUndecided && inDecimals is null && !toldNone && (unsolved || skippedUnsolved || HoldsAtASingleValue(vars)))
             {
                 var reordered = ledger is null ? null : WithAnotherUnknownFirst(equations, vars, nameSource, ledger);
                 declinedAsUnsolved = reordered is null;
                 return reordered;
             }
             return firstUndecided ? null : inDecimals ?? new List<List<Entity>>();
+
+            // Asked of two unknowns alone, where what is left at the single value is an equation or two in one: a longer system is taken to hold there.
+            // So is a long equation in letters, where telling that it is zero at the value takes Simplify tens of seconds.
+            bool HoldsAtASingleValue(ReadOnlySpan<Variable> unknowns)
+            {
+                foreach (var i in withoutARoot)
+                    if (ledger is null || unknowns.Length > 2 || equations[i].Complexity > 40 || NonSquareSystemSolver.MayHoldAtASingleValue(equations, i, unknowns.ToArray(), ledger))
+                        return true;
+                return false;
+            }
+        }
+
+        /// <summary>Whether one of <paramref name="names"/> is in <paramref name="expression"/>.</summary>
+        private static bool Contains(Entity expression, ReadOnlySpan<Variable> names)
+        {
+            foreach (var name in names)
+                if (expression.ContainsNode(name))
+                    return true;
+            return false;
         }
 
         [ThreadStatic] private static bool reordering;

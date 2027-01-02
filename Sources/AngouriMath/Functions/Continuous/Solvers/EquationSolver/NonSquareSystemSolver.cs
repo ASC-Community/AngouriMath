@@ -203,12 +203,14 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                         refused.Add(i);
                     continue;
                 }
-                if (degenerate is not null)
-                {
-                    if (Eliminate(degenerate, variables, count, parameterFor, ledger, generic: true) is not { } found)
-                        continue;
-                    whereTheLeadingIsZero = found;
-                }
+                if (degenerate.Any(system =>
+                    {
+                        if (Eliminate(system, variables, count, parameterFor, ledger, generic: true) is not { } found)
+                            return true;
+                        whereTheLeadingIsZero.AddRange(found);
+                        return false;
+                    }))
+                    continue;
                 if (EachRoot(roots, rest, variables, count, parameterFor, ledger, generic) is { } solutions)
                 {
                     solutions.AddRange(whereTheLeadingIsZero);
@@ -362,8 +364,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// <summary>
         /// Whether <paramref name="roots"/>, the roots of <paramref name="equation"/> in the last of
         /// the first <paramref name="count"/> unknowns, are every root wherever they have a value,
-        /// with the system <paramref name="degenerate"/> left to solve where they have none, or
-        /// <see langword="null"/> where there is no such place.
+        /// with the systems <paramref name="degenerate"/> left to solve where they have none.
         /// </summary>
         /// <remarks>
         /// A root divides by the leading coefficient in the unknown, and where that is zero the
@@ -380,9 +381,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// https://github.com/asc-community/AngouriMath/issues/3144
         /// </remarks>
         internal static bool RootsAreComplete(Entity equation, Variable[] variables, int count, IReadOnlyList<Entity> roots,
-            List<Entity> rest, bool readTheDivisors, out List<Entity>? degenerate)
+            List<Entity> rest, bool readTheDivisors, out List<List<Entity>> degenerate)
         {
-            degenerate = null;
+            degenerate = new List<List<Entity>>();
             var variable = variables[count - 1];
             if (CoefficientsIn(equation, variable) is not { Count: > 0 } coefficients || coefficients.Keys.Last().Sign <= 0)
             {
@@ -393,10 +394,18 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     refusedForADivisor = true;
                     return false;
                 }
-                var leftOut = EveryValueWhereAConditionLeavesARootOut(equation, others, roots);
-                if (leftOut.Count == 1)
-                    degenerate = new List<Entity>(rest) { leftOut[0] };
-                return leftOut.Count < 2;
+                if (WhereTheEquationHasOtherRoots(equation, variable, others, roots) is not { } places)
+                    return false;
+                // With the value put in, no equation of the rest is solved for it: x^2 y + x y^2 = 3 is -3 = 0 at x = 0.
+                foreach (var (other, value, holdThere) in places)
+                {
+                    var restThere = rest.Select(one => one.Substitute(other, value).InnerSimplified).ToList();
+                    // (x - 1) / (y - 1) = 0 is -1 / (y - 1) = 0 at x = 0, which has no root.
+                    if (!restThere.Any(one => one.Vars.Distinct().ToList() is [var only] && only == variable
+                            && AngouriMath.Functions.Algebra.EquationSolver.SolveBound(one, variable).InnerSimplified is FiniteSet { IsSetEmpty: true }))
+                        degenerate.Add(restThere.Concat(holdThere).ToList());
+                }
+                return true;
             }
             var degree = coefficients.Keys.Last();
             var leading = coefficients[degree];
@@ -408,7 +417,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 var lower = coefficients.Where(term => term.Key.CompareTo(degree) < 0)
                     .Select(term => term.Key.IsZero ? term.Value : term.Value * MathS.Pow(variable, Integer.Create(term.Key)))
                     .ToList();
-                degenerate = new List<Entity>(rest) { leading, lower.Count == 0 ? Integer.Zero : Sumf.Sum(lower) };
+                degenerate.Add(new List<Entity>(rest) { leading, lower.Count == 0 ? Integer.Zero : Sumf.Sum(lower) });
             }
             return true;
         }
@@ -612,22 +621,152 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
-        /// Where a condition <c>not a = b</c> on one of the <paramref name="roots"/> of <paramref name="equation"/> fails and the
-        /// equation holds for every value of the unknown it is solved for, each as an expression that is zero there: over
-        /// the reals the root of <c>e^(x y) = 1</c> is <c>0 provided not x = 0</c>, and every <c>y</c> is one at <c>x = 0</c>.
+        /// The values of another unknown at which <paramref name="equation"/> has roots in <paramref name="variable"/> that are not among
+        /// <paramref name="roots"/>, each as the equations that hold there: an expression that is zero at that value and, unless every
+        /// number is a root, the equation itself.
+        /// </summary>
+        /// <remarks>
+        /// Over the reals the root of <c>e^(x y) = 1</c> is <c>0 provided not x = 0</c>, and every <c>y</c> is one at <c>x = 0</c>. A root leaves
+        /// a single value out without a condition as well: that of <c>sqrt(x y) = 0</c> is 0, and that of
+        /// <c>sqrt(x^2 + y^2) = x + y</c>, which at <c>x = 0</c> has every <c>y &gt;= 0</c>. Such a value is a root in <c>x</c> of the equation at two values
+        /// of <c>y</c>, where a root that changes with <c>y</c> is one at a single value of it. The values of <c>y</c> are tried on each
+        /// side of 0, and an equation in one other unknown alone is read. <see langword="null"/> where it is a range of values.
+        /// https://github.com/asc-community/AngouriMath/issues/3144
+        /// </remarks>
+        private static List<(Variable Other, Entity Value, List<Entity> HoldThere)>? WhereTheEquationHasOtherRoots(Entity equation, Variable variable, Variable[] others, IReadOnlyList<Entity> roots)
+        {
+            var places = new List<(Variable Other, Entity Value, List<Entity> HoldThere)>();
+            foreach (var equality in LeftOutOf(roots))
+                foreach (var other in others.Where(equality.ContainsNode))
+                    foreach (var zero in Roots(equality.Left - equality.Right, other))
+                        Add(other, zero, there => HasAnotherRoot(there, variable, roots, other, zero));
+            if (others.Where(equation.ContainsNode).ToList() is [var single])
+                foreach (var (one, another) in new[] { (Rational.Create(7, 3), Rational.Create(31, 7)), (Rational.Create(-13, 5), Rational.Create(-29, 9)) })
+                {
+                    // Over a range of the other unknown the equation holds at that value, as (abs(x) - x) sin(y) = 0 does for each x >= 0.
+                    if (equation.Substitute(variable, one).InnerSimplified is var at && at.ContainsNode(single)
+                        && AngouriMath.Functions.Algebra.EquationSolver.SolveBound(at, single).InnerSimplified.Nodes.Any(static node => node is Interval))
+                        return null;
+                    foreach (var root in Roots(at, single))
+                        if (!WholeIn(root).Any())
+                            Add(single, root, there => IsZeroThroughout(there.Substitute(variable, another).InnerSimplified));
+                }
+            return places;
+
+            void Add(Variable other, Entity value, Func<Entity, bool> holdsElsewhere)
+            {
+                var place = (other - value).InnerSimplified;
+                if (places.Any(known => known.HoldThere[0] == place))
+                    return;
+                var there = equation.Substitute(other, value).InnerSimplified;
+                if (IsZeroThroughout(there))
+                    places.Add((other, value, new List<Entity> { place }));
+                else if (holdsElsewhere(there))
+                    places.Add((other, value, new List<Entity> { place, there }));
+            }
+
+            // A number away from zero at one value of each name is not zero for all of them, which is told without simplifying.
+            static bool IsZeroThroughout(Entity expression)
+            {
+                var whole = WholeIn(expression);
+                var at = expression;
+                var index = 2;
+                foreach (var name in expression.Vars.Distinct().ToList())
+                    at = at.Substitute(name, whole.Contains(name) ? Integer.Create(index++) : Rational.Create(3 * index++ + 1, 7));
+                return !(at.Evaled is Complex { IsFinite: true } value && value.Abs() > 1e-20) && Vanishes(expression, whole);
+            }
+        }
+
+        /// <summary>
+        /// Whether the system of <paramref name="equations"/> can have solutions where the one at <paramref name="at"/>, which has no root in the last of
+        /// <paramref name="variables"/> in general, has every value of it for one at a single value of another: <c>sqrt(x^2 + y^2) = abs(x)</c> has
+        /// every <c>x</c> over the reals at <c>y = 0</c>. <c>(x - 1) / (y - 1) = 0</c> has every <c>y</c> but 1 at <c>x = 1</c>, and beside <c>x^2 = 0</c> that is none.
+        /// </summary>
+        internal static bool MayHoldAtASingleValue(List<Entity> equations, int at, Variable[] variables, BudgetLedger ledger)
+        {
+            var others = variables.Take(variables.Length - 1).ToArray();
+            if (WhereTheEquationHasOtherRoots(equations[at], variables[variables.Length - 1], others, System.Array.Empty<Entity>()) is not { } places)
+                return true;
+            var rest = equations.Where((_, index) => index != at).ToList();
+            return places.Any(place => SolveOrNone(rest.Select(one => one.Substitute(place.Other, place.Value).InnerSimplified).Concat(place.HoldThere).ToList(),
+                variables, ledger, generic: true) is not { Count: 0 });
+        }
+
+        /// <summary>The equalities a condition on one of <paramref name="roots"/> denies: <c>x = 0</c> of <c>0 provided not x = 0</c>.</summary>
+        private static List<Equalsf> LeftOutOf(IReadOnlyList<Entity> roots)
+            => roots.OfType<Providedf>().SelectMany(static root => root.Predicate.Nodes).OfType<Notf>()
+                .Select(static not => not.Argument).OfType<Equalsf>().Distinct().ToList();
+
+        /// <summary>The roots in <paramref name="name"/> of <paramref name="of"/>, without their conditions, where they are a list.</summary>
+        private static IEnumerable<Entity> Roots(Entity of, Variable name)
+            => of.ContainsNode(name) && AngouriMath.Functions.Algebra.EquationSolver.SolveBound(of, name).InnerSimplified is FiniteSet zeros
+                ? zeros.Select(static zero => zero is Providedf(var value, _) ? value : zero) : Enumerable.Empty<Entity>();
+
+        /// <summary>
+        /// Whether <paramref name="there"/>, the equation <paramref name="roots"/> in <paramref name="variable"/> are of with <paramref name="value"/> put
+        /// in for <paramref name="other"/>, has a root that is none of them: <c>(-1)^y = 1</c> has each even number, and <c>x^y = 1</c> otherwise 0 alone.
+        /// </summary>
+        private static bool HasAnotherRoot(Entity there, Variable variable, IReadOnlyList<Entity> roots, Variable other, Entity value)
+        {
+            // (x - 1) / (y - 1) = 0 has no value at y = 1, and no root.
+            return there.ContainsNode(variable) && !(HasNoValueAt(Rational.Create(7, 3)) && HasNoValueAt(Rational.Create(-13, 5)))
+                && AngouriMath.Functions.Algebra.EquationSolver.SolveBound(there, variable).InnerSimplified switch
+            {
+                FiniteSet found => found.Any(root => !roots.Any(known => known.Substitute(other, value) is var at
+                    && (at is Providedf(var inner, _) ? inner : at).Evaled == (root is Providedf(var itself, _) ? itself : root).Evaled)),
+                ConditionalSet => false,
+                _ => true,
+            };
+
+            bool HasNoValueAt(Entity at) => there.Substitute(variable, at).Evaled is Complex { IsFinite: false };
+        }
+
+        /// <summary>
+        /// Whether <paramref name="equation"/>, with an unknown solved for before in it that is a family, has roots in
+        /// <paramref name="variable"/> at a single member of it that are not among <paramref name="roots"/>: <c>x</c> is <c>-r</c> for each positive
+        /// <c>r</c> where <c>sgn(x) = -1</c>, and of <c>x^y = 1</c> the root is 0 then, but at <c>r = 1</c> each even number is one. Or the equation
+        /// holds for every <paramref name="variable"/> at a member: <c>x^3 y = x y^3</c> does at <c>t = 0</c> where <c>x</c> is <c>y + t</c>, for
+        /// <c>floor(x) = y</c>, and <c>sqrt(x^2 + y^2) = x - y</c> for each <c>y &lt;= 0</c> at <c>n = 0</c> where <c>x</c> is <c>2 n</c>.
+        /// That member is a root in the parameter at two values of <paramref name="variable"/>,
+        /// whole ones since a step is solved for where its value is whole.
         /// https://github.com/asc-community/AngouriMath/issues/3144
         /// </summary>
-        private static List<Entity> EveryValueWhereAConditionLeavesARootOut(Entity equation, Variable[] others, IReadOnlyList<Entity> roots)
+        internal static bool HasOtherRootsAtAMember(Entity equation, Variable variable, IReadOnlyList<Entity> roots)
         {
-            var places = new List<Entity>();
-            foreach (var equality in roots.OfType<Providedf>().SelectMany(root => root.Predicate.Nodes).OfType<Notf>()
-                         .Select(not => not.Argument).OfType<Equalsf>().Distinct())
-                foreach (var other in others.Where(equality.ContainsNode))
-                    if (AngouriMath.Functions.Algebra.EquationSolver.SolveBound(equality.Left - equality.Right, other).InnerSimplified is FiniteSet zeros)
-                        foreach (var zero in zeros.Select(zero => zero is Providedf(var value, _) ? value : zero))
-                            if (equation.Substitute(other, zero).InnerSimplified is var there && Vanishes(there, WholeIn(there)))
-                                places.Add((other - zero).InnerSimplified);
-            return places.Distinct().ToList();
+            if (SolutionParameters.Current is not { } scope)
+                return false;
+            foreach (var equality in LeftOutOf(roots))
+                foreach (var parameter in equality.Vars.Where(equation.ContainsNode).Distinct())
+                    if (scope.SetOf(parameter) is { } range && SolutionParameters.IsOfTheReals(range))
+                        foreach (var member in Roots(equality.Left - equality.Right, parameter))
+                            if (!(range.TryContains(member, out var contains) && !contains)
+                                && HasAnotherRoot(equation.Substitute(parameter, member).InnerSimplified, variable, roots, parameter, member))
+                                return true;
+            foreach (var parameter in equation.Vars.Distinct())
+                if (scope.SetOf(parameter) is { } range)
+                    foreach (var (one, another) in new[] { (7, 31), (-7, -31) })
+                        foreach (var root in Roots(equation.Substitute(variable, one).InnerSimplified, parameter))
+                            // sin(7 t) = 0 has 0 as the member at n = 0.
+                            if (root.Vars.Where(name => scope.SetOf(name) is { } whole && !SolutionParameters.IsOfTheReals(whole)).Distinct()
+                                    .Aggregate(root, static (at, name) => at.Substitute(name, Integer.Zero)).InnerSimplified is var member
+                                && !member.Vars.Any() && !(range.TryContains(member, out var contains) && !contains)
+                                && equation.Substitute(variable, another).Substitute(parameter, member).InnerSimplified is var elsewhere
+                                && Vanishes(elsewhere, System.Array.Empty<Variable>()))
+                                return true;
+            return false;
+        }
+
+        /// <summary>Whether <paramref name="expression"/>, with an absolute value, a root or a step of a name in it, is 0 at two values of its names on one side of 0.</summary>
+        private static bool IsZeroOnASide(Entity expression)
+        {
+            if (!expression.Nodes.Any(static node => node is Absf or Signumf or Floorf or Ceilf or Powf(_, Rational and not Integer) && node.Vars.Any()))
+                return false;
+            var names = expression.Vars.Distinct().ToList();
+            // A parameter of the answer has a range of its own.
+            return names.All(SolutionParameters.IsNoParameter) && (IsZeroAt(Rational.Create(7, 3)) && IsZeroAt(Rational.Create(31, 7)) || IsZeroAt(Rational.Create(-13, 5)) && IsZeroAt(Rational.Create(-29, 9)));
+
+            bool IsZeroAt(Entity value)
+                => names.Aggregate(expression, (at, name) => at.Substitute(name, value)).InnerSimplified is var there && Vanishes(there, System.Array.Empty<Variable>());
         }
 
         /// <summary>What <paramref name="root"/> divides by that mentions one of <paramref name="unknowns"/>.</summary>
@@ -660,8 +799,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         private static bool? Holds(Entity equation, bool generic = false)
         {
+            // abs(a) - a is 0 over half of the line, not at single values of a.
             if (generic && Holds(equation) is null && equation.Vars.Any() && WholeIn(equation).Count == 0)
-                return false;
+                return IsZeroOnASide(equation) ? null : false;
             if (Vanishes(equation, WholeIn(equation)))
                 return true;
             if (equation.Vars.Any() || equation.Evaled is not Complex value || value.IsNaN)
