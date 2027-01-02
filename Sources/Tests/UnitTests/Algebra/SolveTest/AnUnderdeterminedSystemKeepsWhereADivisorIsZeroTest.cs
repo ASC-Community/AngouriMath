@@ -145,7 +145,7 @@ namespace AngouriMath.Tests.Algebra.SolveTest
         [InlineData(new[] { "e^(x*y) - 1", "x*(x - 1)" }, new[] { 0.0, 5, 1, 0 }, 2)]
         [InlineData(new[] { "e^(x*y) - 1", "x^2 - 4" }, new[] { 2.0, 0, -2, 0 }, 2)]
         [InlineData(new[] { "e^(x*y) - 1" }, new[] { 0.0, 5, 5, 0 }, 2)]
-        [InlineData(new[] { "x^y - 1", "2*x + y - 4" }, new[] { 1.0, 2, 2, 0 }, 2)]
+        [InlineData(new[] { "x^y - 1", "2*x + y - 4" }, new[] { 1.0, 2, 2, 0, -1, 6 }, 3)]
         public void ARootLeftOutByItsConditionIsSolvedApartOverTheReals(string[] equations, double[] points, int rows)
         {
             using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);

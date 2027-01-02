@@ -3409,7 +3409,7 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         [ConstantField] private static readonly EContext RoundingUp = EContext.ForPrecisionAndRounding(NeverRealDigits, ERounding.Ceiling);
 
         /// <summary>Whether <paramref name="set"/> is the reals or an interval of them with numbers for its ends.</summary>
-        private static bool IsOfTheReals(Set set)
+        internal static bool IsOfTheReals(Set set)
             => set == MathS.Sets.R
                 || set is Interval { Left: var left, Right: var right } && IsARealEnd(left) && IsARealEnd(right);
 

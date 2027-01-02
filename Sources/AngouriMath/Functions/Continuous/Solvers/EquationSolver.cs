@@ -1035,7 +1035,7 @@ namespace AngouriMath.Functions.Algebra
                     return withoutIt;
                 // A family that comes as an indexed union is a row with a parameter for its index.
                 if (SolutionParameters.Each(solutions, nameSource + equations[0]) is { } els)
-                    return els.Select(sol => new List<Entity> { sol }).ToList();
+                    return ledger is not null && NonSquareSystemSolver.HasOtherRootsAtAMember(equations[0], var, els) ? null : els.Select(sol => new List<Entity> { sol }).ToList();
                 // Nothing is left to constrain `var`, so every value of it extends to a solution
                 // of the system rather than none of them doing so. Reporting no solutions here is
                 // what made a solvable system come back as null from SolveSystem --
@@ -1093,6 +1093,7 @@ namespace AngouriMath.Functions.Algebra
             // A candidate whose rest is declined that way is passed over as well, rather than read as
             // undecided, which would leave no candidate after it to answer.
             var unsolved = false;
+            var withoutARoot = new List<int>();
             var skippedUnsolved = false;
             var toldNone = false;
             // Where NonSquareSystemSolver.ReadsTheDivisors, the candidates whose roots divide by another unknown
@@ -1108,8 +1109,16 @@ namespace AngouriMath.Functions.Algebra
                     if (SolutionParameters.Each(solved, nameSource + equations[i]) is not { Count: > 0 } sols)
                     {
                         // An empty list is a root in no value, which is passed over as above; all
-                        // of CC is an equation `var` cancels from.
-                        if (solved is not FiniteSet && solved != MathS.Sets.C)
+                        // of CC is an equation `var` cancels from. A root in no value, whatever another unknown in
+                        // the equation is, leaves out single values of that one, and where there are solutions at those says
+                        // none as little as one left unsolved does: sqrt(x^2 + y^2) = abs(x) for x has none but at y = 0, where over the
+                        // reals every x is one. https://github.com/asc-community/AngouriMath/issues/3144
+                        if (solved is FiniteSet)
+                        {
+                            if (Contains(equations[i], remainingVars))
+                                withoutARoot.Add(i);
+                        }
+                        else if (solved != MathS.Sets.C)
                             unsolved = true;
                         continue;
                     }
@@ -1136,13 +1145,12 @@ namespace AngouriMath.Functions.Algebra
                             if (!again && exactSystem && NonSquareSystemSolver.ReadsTheDivisors)
                                 order.Add(i);
                         }
-                        else if (degenerate is not null)
-                        {
-                            if (NonSquareSystemSolver.SolveOrNone(degenerate, unknowns, ledger, generic: true) is { } found)
-                                result.AddRange(found);
-                            else
-                                told = false;
-                        }
+                        else
+                            foreach (var system in degenerate)
+                                if (NonSquareSystemSolver.SolveOrNone(system, unknowns, ledger, generic: true) is { } found)
+                                    result.AddRange(found);
+                                else
+                                    told = false;
                     }
                     foreach (var sol in told ? sols : new List<Entity>())
                     {
@@ -1203,13 +1211,23 @@ namespace AngouriMath.Functions.Algebra
             // other one was left unsolved, another unknown may be told first, from an equation
             // `var` is not in, as x is 0 from x: then y + ln(y) = ln(2) + 4 has no other unknown
             // in it, and is solved.
-            if (!firstUndecided && inDecimals is null && (unsolved || skippedUnsolved) && !toldNone)
+            if (!firstUndecided && inDecimals is null && !toldNone && (unsolved || skippedUnsolved || HoldsAtASingleValue(vars)))
             {
                 var reordered = ledger is null ? null : WithAnotherUnknownFirst(equations, vars, nameSource, ledger);
                 declinedAsUnsolved = reordered is null;
                 return reordered;
             }
             return firstUndecided ? null : inDecimals ?? new List<List<Entity>>();
+
+            // Asked of two unknowns alone, where what is left at the single value is an equation or two in one: a longer system is taken to hold there.
+            // So is a long equation in letters, where telling that it is zero at the value takes Simplify tens of seconds.
+            bool HoldsAtASingleValue(ReadOnlySpan<Variable> unknowns)
+            {
+                foreach (var i in withoutARoot)
+                    if (ledger is null || unknowns.Length > 2 || equations[i].Complexity > 40 || NonSquareSystemSolver.MayHoldAtASingleValue(equations, i, unknowns.ToArray(), ledger))
+                        return true;
+                return false;
+            }
         }
 
         [ThreadStatic] private static bool reordering;
@@ -1246,6 +1264,15 @@ namespace AngouriMath.Functions.Algebra
                 for (var first = 0; first < order.Length - 1; first++)
                 {
                     var unknown = order[first];
+        /// <summary>Whether one of <paramref name="names"/> is in <paramref name="expression"/>.</summary>
+        private static bool Contains(Entity expression, ReadOnlySpan<Variable> names)
+        {
+            foreach (var name in names)
+                if (expression.ContainsNode(name))
+                    return true;
+            return false;
+        }
+
                     if (!equations.Any(equation => equation.ContainsNode(unknown)
                             && order.All(other => other == unknown || !equation.ContainsNode(other))))
                         continue;
