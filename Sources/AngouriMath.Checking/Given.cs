@@ -284,7 +284,7 @@ internal sealed class Given
         // Such as 2 a.
         if (p.IsZero || p.Terms.Count == 1 && p.Terms.First().Key.Length < 2) return [p];
         if (p.Letters.Where(letter => p.Terms.Keys.All(term => term.Contains(letter))).ToList() is [var a, ..])
-            return [PolynomialInNames.Letter(a), .. Factors(p.Terms.Aggregate((PolynomialInNames)0, (sum, term) => sum + Product(term.Value, Without(term.Key, $"{a}")!)), work)];
+            return [PolynomialInNames.Letter(a), .. Factors(Less(p, a), work)];
         if (Linear(p) is null)
             foreach (var letter in XLast(p))
                 if (Square(p, letter, work) is var (center, size, _) && (size.IsZero ? size : RootOfSquare(size, work)) is { } root && PolynomialInNames.Letter(letter) - center is var middle) return root.IsZero ? [middle] : [middle + root, middle - root];
@@ -329,6 +329,10 @@ internal sealed class Given
     // What this power of the letter is multiplied by.
     internal static PolynomialInNames Coefficient(PolynomialInNames g, char letter, int power)
         => g.Terms.Where(term => term.Key.Count(one => one == letter) == power).Aggregate((PolynomialInNames)0, (sum, term) => sum + Product(term.Value, term.Key.Where(one => one != letter)));
+
+    /// <summary>The polynomial divided by a letter that is in each of its terms.</summary>
+    internal static PolynomialInNames Less(PolynomialInNames g, char letter)
+        => g.Terms.Aggregate((PolynomialInNames)0, (sum, term) => sum + Product(term.Value, term.Key.Remove(term.Key.IndexOf(letter), 1)));
 
     private static PolynomialInNames Product(Fraction number, IEnumerable<char> letters) => letters.Aggregate((PolynomialInNames)number, (product, letter) => product * PolynomialInNames.Letter(letter));
 

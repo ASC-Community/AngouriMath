@@ -224,6 +224,16 @@ public static partial class AnswerCheck
             return ([.. Enumerable.Range(0, degree + 1).Select(power => LeftOut.With(Given.TermOf(Given.Coefficient(p, PolynomialInNames.X, power)), letter => others[letter], []))], t);
         }
 
+        /// <summary>A shorter term than one without x: e^3 for b (e^3/b). Where the first one has a value, the other has the same. Null if it is not found.</summary>
+        public Term? Shorter(Term term)
+        {
+            if (HasX(term) || Read(term) is not var (n, d)) return null;
+            // Where n/d has a value, d is not 0. So a letter that is in all terms of d is not 0 either.
+            foreach (var letter in d.Letters)
+                while (!n.IsZero && n.Terms.Concat(d.Terms).All(one => one.Key.Contains(letter))) (n, d) = (Given.Less(n, letter), Given.Less(d, letter));
+            return !work.TooMuch && RootsWithLetters.Number(d) is { IsZero: false } k ? LeftOut.With(Given.TermOf(1 / k * n), letter => others[letter], []) : null;
+        }
+
         // t is the x of P.
         private (PolynomialInNames P, Term T)? WithNames(Term T, Term c)
         {
