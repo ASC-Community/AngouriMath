@@ -2674,6 +2674,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                             return againstAMember ?? RootVerdict.Kept;
                         if (member is Providedf { Predicate: var condition } && condition.Evaled == Entity.Boolean.False)
                             continue;
+                        // Nor is one without a value: cos(x / x^2) = 1 is answered 1 / (2 pi n), which has none at 0.
+                        if (!member.Vars.Any() && member.Evaled is Complex { IsFinite: false })
+                            continue;
                         // With a name of the caller's in it, a family is dropped where each member put in fails.
                         if (member.Vars.Any())
                         {

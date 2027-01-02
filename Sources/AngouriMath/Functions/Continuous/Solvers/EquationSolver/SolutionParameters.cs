@@ -192,20 +192,30 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         /// </summary>
         internal Matrix WithWhatIsLeftOut(Matrix solved)
         {
-            if (minted is null || !minted.Any(parameter => sets![parameter] is var set && set != MathS.Sets.Z && IsWhole(set)))
+            if (minted is null || !minted.Any(parameter => IsWhole(sets![parameter])))
                 return solved;
             var changed = false;
-            var rows = Enumerable.Range(0, solved.RowCount).Select(row => Enumerable.Range(0, solved.ColumnCount).Select(column =>
+            var rows = Enumerable.Range(0, solved.RowCount).Select(row =>
             {
-                var (value, condition) = solved[row, column] is Providedf(var expression, var predicate) ? (expression, predicate) : (solved[row, column], null);
-                foreach (var parameter in WholeParametersOf(value))
-                    foreach (var part in WhatIsLeftOut(parameter, sets![parameter]))
+                var entries = Enumerable.Range(0, solved.ColumnCount).Select(column => solved[row, column]).ToList();
+                // The entries are one solution, so a whole number at which one of them has no value is left out of each.
+                var ranges = new Dictionary<Variable, Set>();
+                var apart = new List<Entity>();
+                foreach (var entry in entries)
+                    apart.AddRange(WithoutTheMembersWithNoValue(entry, WholeParametersOf(entry), ranges));
+                return entries.Select(entry =>
+                {
+                    var (value, condition) = entry is Providedf(var expression, var predicate) ? (expression, predicate) : (entry, null);
+                    var parameters = WholeParametersOf(value);
+                    foreach (var part in parameters.SelectMany(parameter => WhatIsLeftOut(parameter, ranges[parameter]))
+                                                   .Concat(apart.Where(part => part.Vars.Any(parameters.Contains))))
                         condition = condition is null ? part : StatementSolver.Conjoined(condition, part);
-                if (condition is null || solved[row, column] is Providedf(_, var already) && already == condition)
-                    return solved[row, column];
-                changed = true;
-                return value.Provided(condition);
-            }).ToList()).ToList();
+                    if (condition is null || entry is Providedf(_, var already) && already == condition)
+                        return entry;
+                    changed = true;
+                    return value.Provided(condition);
+                }).ToList();
+            }).ToList();
             return changed ? new MatrixBuilder(rows, solved.ColumnCount).ToMatrix() ?? solved : solved;
 
             static IEnumerable<Entity> WhatIsLeftOut(Variable parameter, Set over)
@@ -333,7 +343,12 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     plain.Add(root);
                     continue;
                 }
-                var (named, indices) = Renamed(root, parameters);
+                var ranges = new Dictionary<Variable, Set>();
+                var kept = WithoutTheMembersWithNoValue(root, parameters, ranges)
+                    .Aggregate(root, static (kept, apart) => kept is Providedf(var value, var condition)
+                        ? value.Provided(StatementSolver.Conjoined(condition, apart)) : kept.Provided(apart));
+                var (named, indices) = Renamed(kept, parameters);
+                indices = indices.Select((index, at) => (index.Name, ranges[parameters[at]])).ToList();
                 if (families.FindIndex(family => family.Indices.SequenceEqual(indices)) is var at and >= 0)
                     families[at].Roots.Add(named);
                 else
@@ -346,6 +361,152 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                 answer = answer is null ? family : new Unionf(answer, family);
             }
             return answer ?? listed;
+        }
+
+        /// <summary>
+        /// Puts in <paramref name="ranges"/> what each of <paramref name="parameters"/> ranges over without the whole numbers
+        /// at which <paramref name="root"/> has no finite value, and gives the conditions, each that a divisor is not 0, for
+        /// the members without one that no range of a single parameter leaves out.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A root is a number, so a family has no member where a divisor in it, or what a logarithm in it is of, is 0 and the
+        /// value is infinite or none: <c>cos(x / x^2) = 1</c> is <c>1/x = 2 pi n</c>, which has the root <c>1 / (2 pi n)</c> for
+        /// every whole <c>n</c> but 0. That <c>x = 0</c> is a pole of the equation does not show it, since the member at 0 is
+        /// no pole met but no number. An inner divisor can be 0 at a member that has a value, as in
+        /// <c>1 / (1 / (2 pi n) + 1)</c>, so the whole root is read at each whole number found.
+        /// </para>
+        /// <para>
+        /// What is left out is what has no value whatever a name of the caller's is, as <c>a / (2 pi n)</c> has none at 0, and the
+        /// name is put at a positive number, as in <see cref="AwayFromPoles"/>, to read it. Where the name decides, as in
+        /// <c>1 / (a + 2 pi n)</c>, the single values of it are not written.
+        /// </para>
+        /// <para>
+        /// A divisor that is a line in a parameter is 0 at one number, which is read off it, and one that holds the parameter
+        /// once is inverted. Any other is asked at the whole numbers nearest 0 only.
+        /// </para>
+        /// </remarks>
+        private List<Entity> WithoutTheMembersWithNoValue(Entity root, List<Variable> parameters, Dictionary<Variable, Set> ranges)
+        {
+            foreach (var parameter in parameters)
+                if (!ranges.ContainsKey(parameter))
+                    ranges[parameter] = sets![parameter];
+            var apart = new List<Entity>();
+            if (parameters.Count == 0)
+                return apart;
+            var value = root is Providedf(var expression, _) ? expression : root;
+            List<Entity>? divisors = null;
+            AddDivisors(value);
+            if (divisors is null)
+                return apart;
+
+            var names = new Dictionary<Variable, Entity>();
+            foreach (var name in value.Vars)
+                if (!parameters.Contains(name))
+                    names[name] = ForAName(names.Count);
+            static bool IsZero(Entity of) => of.Evaled is Complex { IsFinite: true } number && IsTiny(number.RealPart.EDecimal) && IsTiny(number.ImaginaryPart.EDecimal);
+            static bool HasNoValue(Entity at) => at.Evaled is Complex { IsFinite: false };
+
+            var read = names.Count == 0 ? value : value.Substitute(names);
+            foreach (var parameter in parameters)
+            {
+                var others = parameters.Where(other => other != parameter).ToDictionary(static other => other, static _ => (Entity)Integer.One);
+                foreach (var divisor in divisors)
+                {
+                    if (!divisor.ContainsNode(parameter) || others.Keys.Any(divisor.ContainsNode))
+                        continue;
+                    IEnumerable<Integer> candidates = Nearest;
+                    if (NumericLine(divisor, parameter) is var (slope, constant))
+                    {
+                        if (WholeNear(Divide(Subtract((EDecimal.Zero, EDecimal.Zero), Parts(constant)), Parts(slope))) is not { } only)
+                            continue;
+                        candidates = new[] { Integer.Create(only) };
+                    }
+                    // 1 / (pi + 2 pi n) - 1/7, which holds the parameter once, is undone step by step.
+                    else if (divisor.Nodes.Count(node => node == parameter) == 1)
+                        candidates = Nearest.Concat((divisor.Invert(Integer.Zero, parameter) ?? Enumerable.Empty<Entity>())
+                            .Select(at => at.Evaled is Complex { IsFinite: true } number && WholeNear(Parts(number)) is { } whole ? Integer.Create(whole) : null)
+                            .OfType<Integer>()).Distinct();
+                    foreach (var candidate in candidates)
+                        if (ranges[parameter].TryContains(candidate, out var contains) && contains
+                            && IsZero(divisor.Substitute(parameter, candidate))
+                            && HasNoValue((others.Count == 0 ? read : read.Substitute(others)).Substitute(parameter, candidate)))
+                            ranges[parameter] = ranges[parameter] is SetMinusf(var whole, FiniteSet points)
+                                ? new SetMinusf(whole, new FiniteSet(points.Append(candidate)))
+                                : new SetMinusf(ranges[parameter], new FiniteSet(new Entity[] { candidate }));
+                }
+            }
+            if (parameters.Count == 1)
+                return apart;
+            // 1 / (ln(m) + 2 pi i n) has no value at m = 1, n = 0 alone, which is no range of m or of n.
+            foreach (var divisor in divisors)
+                if (parameters.Where(divisor.ContainsNode).ToList() is { Count: > 1 } together && MembersNear(together, ranges).Any(member =>
+                        IsZero(divisor.Substitute(member)) && HasNoValue(read.Substitute(member) is var there && parameters.Except(together).ToList() is { Count: > 0 } rest
+                            ? there.Substitute(rest.ToDictionary(static other => other, static _ => (Entity)Integer.One)) : there)))
+                    apart.Add(!divisor.EqualTo(Integer.Zero));
+            return apart;
+
+            // A root can be thousands of nodes beside its parameter, so only what holds one is read.
+            void AddDivisors(Entity node)
+            {
+                if (node is Variable || !HoldsAParameter(node))
+                    return;
+                if ((node switch
+                    {
+                        Divf(_, var divisor) => divisor,
+                        Powf(var @base, Real { IsNegative: true }) => @base,
+                        Logf(_, var antilogarithm) => antilogarithm,
+                        _ => null,
+                    }) is { } zero)
+                    AddFactors(zero);
+                foreach (var child in node.DirectChildren)
+                    AddDivisors(child);
+            }
+
+            bool HoldsAParameter(Entity node)
+            {
+                foreach (var parameter in parameters)
+                    if (node.ContainsNode(parameter))
+                        return true;
+                return false;
+            }
+
+            // The factors a divisor is 0 with, those without a name of the caller's: a (pi n) is 0 at n = 0 whatever a is, and where
+            // a + 2 pi n is 0 is for a to say. A name can stand beside constants of thousands of nodes, which are not evaluated for it.
+            void AddFactors(Entity divisor)
+            {
+                if (!HoldsAParameter(divisor))
+                    return;
+                switch (divisor)
+                {
+                    case Mulf(var one, var other):
+                        AddFactors(one);
+                        AddFactors(other);
+                        break;
+                    case Divf(var dividend, _):
+                        AddFactors(dividend);
+                        break;
+                    case Powf(var @base, Real { IsPositive: true }):
+                        AddFactors(@base);
+                        break;
+                    default:
+                        if (divisor.Vars.All(parameters.Contains) && (divisors ??= new()).IndexOf(divisor) < 0)
+                            divisors.Add(divisor);
+                        break;
+                }
+            }
+        }
+
+        /// <summary>The members of <paramref name="parameters"/> at the whole numbers nearest 0 in their <paramref name="ranges"/>, each with each.</summary>
+        private static IEnumerable<Dictionary<Variable, Entity>> MembersNear(List<Variable> parameters, Dictionary<Variable, Set> ranges)
+        {
+            IEnumerable<Dictionary<Variable, Entity>> members = new[] { new Dictionary<Variable, Entity>() };
+            foreach (var parameter in parameters.Take(2))
+            {
+                var within = Nearest.Where(candidate => ranges[parameter].TryContains(candidate, out var contains) && contains).ToList();
+                members = members.SelectMany(member => within.Select(candidate => new Dictionary<Variable, Entity>(member) { [parameter] = candidate })).ToList();
+            }
+            return members;
         }
 
         [ConstantField] private static readonly string[] IndexNames = { "n", "m", "k", "j" };
