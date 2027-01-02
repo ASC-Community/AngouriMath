@@ -27,12 +27,17 @@ public sealed class NumericToleranceTest
         Assert.False(answer["equal"]!.GetValue<bool>());
     }
 
-    // The tolerance is still relative: a decimal that agrees to eight digits is equal.
+    // A decimal that agrees to eight digits is another number, and the answer says where to ask
+    // whether it is close enough.
     [Theory]
     [InlineData("x / 3", "0.33333333 * x")]
     [InlineData("x / (3 * 10^9)", "0.33333333 * x / 10^9")]
-    public void VerifyEqualStillAcceptsARelativelyCloseValue(string left, string right) =>
-        Assert.True(Mcp.Call("am_verify_equal", $$"""{"left":"{{left}}","right":"{{right}}"}""")["equal"]!.GetValue<bool>());
+    public void VerifyEqualSaysThatARoundedDecimalIsSlightlyOff(string left, string right)
+    {
+        var answer = Mcp.Call("am_verify_equal", $$"""{"left":"{{left}}","right":"{{right}}"}""");
+        Assert.False((bool?)answer["equal"]);
+        Assert.Contains("am_compare_numeric", answer.Field("note"));
+    }
 
     [Fact]
     public void CheckStepsTellsSmallValuesApart()
@@ -68,12 +73,8 @@ public sealed class NumericToleranceTest
         Assert.Equal("2", answer.Field("max_absolute_error_at"));
     }
 
-    // e^1000 is past the range of a double. Such a point is skipped, as it was, rather than
-    // giving the tolerance an infinite scale that every difference fits inside.
+    // e^1000 is past the range of a double, and not of a decimal.
     [Fact]
-    public void AValuePastADoubleIsNotEqualToTwiceItself()
-    {
-        var answer = Mcp.Call("am_verify_equal", """{"left":"e^1000 * x","right":"2 * e^1000 * x"}""");
-        Assert.Equal("inconclusive", answer.Field("status"));
-    }
+    public void AValuePastADoubleIsNotEqualToTwiceItself() =>
+        Assert.False((bool?)Mcp.Call("am_verify_equal", """{"left":"e^1000 * x","right":"2 * e^1000 * x"}""")["equal"]);
 }

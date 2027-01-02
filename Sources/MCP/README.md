@@ -5,7 +5,7 @@ newline-delimited JSON-RPC 2.0 on stdin and stdout, protocol revision `2024-11-0
 
 The point is verification rather than calculation. A model is confident it can do algebra, so a
 tool that only offers to do it goes unused; a tool that checks the model's work gets called. So
-every integral is checked by differentiating it back, a decline is reported as a decline rather
+every integral is differentiated back, a verdict says what was shown and under which conditions, a decline is reported as a decline rather
 than dressed up as an answer, and every response echoes what was parsed.
 
 ## Install
@@ -53,21 +53,21 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | amcli mcp
 |---|---|
 | `am_parse` | the parse as understood, its LaTeX, its free variables, and warnings |
 | `am_simplify` | `alternatives: true` returns several candidate forms |
-| `am_solve` | a list of constraints, combined with `and`, so `['x^2 = 4', 'x > 0']` narrows to `2` |
+| `am_solve` | a list of constraints, combined with `and`, so `['x^2 = 4', 'x > 0']` narrows to `2`. `declined` where the library leaves the equation as it is |
 | `am_differentiate` | any order |
-| `am_integrate` | always verified by differentiating back. With `from` and `to`, a declined integral still gets a numeric value for that interval, to the digits two step counts agree on |
+| `am_integrate` | differentiated back, and `verification` says whether that proved it or only found no difference. `conditions` names what the answer asks of the other variables. With `from` and `to`, a declined integral still gets a numeric value for that interval, to the digits two step counts agree on |
 | `am_limit` | one-sided with `side`; tells "no limit" from failure |
 | `am_evaluate` | the exact form and a decimal, after optional substitutions |
-| `am_verify_equal` | did your own algebra change the meaning? Names the difference |
+| `am_verify_equal` | did your own algebra change the meaning? `true` with the conditions it holds under, `false` with a point where the two differ, or `null` |
 | `am_are_equal` | `equal` only with a proof, `not_equal` only with a witness point, else `unknown`; never decided by sampling alone. Bounded in steps |
-| `am_check_steps` | checks a chain of working and names the step that broke |
+| `am_check_steps` | checks a chain of working and names the step that broke, the steps that are neither shown nor refuted, and the conditions |
 | `am_truth_table` | the table and the satisfying assignments |
 | `am_solve_system` | takes `x + y = 3` as well as `x + y - 3`, and the system as a list or as one statement, `x + y = 3 and x - y = 1`; a conjunct that is not an equation is declined and named. Each parameter of the rows comes back in `parameters` with the set it ranges over, `n_1` in `ZZ`, `t_1` in `CC` |
-| `am_domain_check` | domain conditions, structural hazards, and where it stops being real |
+| `am_domain_check` | domain conditions, structural hazards, where it is real, and sample points where it is not |
 | `am_represent` | encodings: bases 2–36, Q-format fixed point, IEEE 754 bits, polar form |
 | `am_matrix` | determinant, inverse, transpose, rank, RREF, trace, multiply, tensor product, power |
 | `am_eigenvalues` | exact, via the characteristic polynomial; symbolic entries allowed |
-| `am_compare_numeric` | worst and RMS error of an approximation over an interval, and where |
+| `am_compare_numeric` | worst and RMS error of an approximation at sample points of an interval, and where |
 | `am_substitute` | plug in without evaluating: the shape, not a number |
 | `am_expand`, `am_factor` | brackets out, or back into a product |
 | `am_series` | Taylor or Maclaurin, to a given degree |
@@ -132,17 +132,25 @@ with the error they leave.
 thread with a 64 MB stack, abandoned rather than killed on timeout, so neither a runaway search nor
 a deep recursion takes the server down.
 
+**A check has a budget of its own, after the answer.** What is checked or said beside an answer never costs
+the answer. A difference too large to simplify is only compared at points, and a check that does not finish
+leaves the answer with `verification` `none` or `no_difference_found`.
+
 ## Known limits
 
 - **LaTeX is output only.** Convert `\frac{a}{b}` to `a/b` before calling.
-- `am_verify_equal` decides on positive real points, then checks the negatives separately: for
-  `sqrt(x^2)` against `x` it answers `equal: true` **with a note** that the two agree only on the
-  positives. The note is part of the answer.
+- `am_verify_equal` and `am_check_steps` are about real variables. `equal: true` rests on the
+  library simplifying the difference to 0, and `conditions` is part of the answer: `x/x` is `1`
+  where `not x = 0`. `equal: null` with `no_difference_found` is agreement at the points tried. It
+  is what `sqrt(x^2)` against `abs(x)` gets, which the library does not simplify to 0.
+- The points are where a difference is likely: at and beside the numbers and the zeros of the sums in
+  the two expressions, and small, large and negative ones. A difference elsewhere can be missed, and
+  the answer is then `null`, never `true`.
 - `am_are_equal` answers `unknown` often and honestly: its rules do not expand, so `(x + 1)^2`
   against `x^2 + 2x + 1` is `unknown`, and it reads a name as a number, so `a*b` and `b*a` are
   `equal` unless a matrix or a matrix operation is written somewhere in the question. Its
   `not_equal` comes with a point, so the agent can check it. `am_verify_equal` gives a yes or no
-  more often, and its yes may rest on sampling.
+  more often, and its yes rests on a simplification.
 - `am_solve`'s `solutions[]` is tidied root by root and its raw `result` is not, so the two can
   read differently. Prefer `solutions[]`.
 - A nonlinear system can come back with no solution when one exists.

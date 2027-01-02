@@ -5,6 +5,7 @@
 // Website: https://am.angouri.org.
 //
 
+using System.Collections.Immutable;
 using AngouriMath;
 using AngouriMath.Core;
 using static AngouriMath.Entity;
@@ -21,11 +22,6 @@ namespace AngouriMath.Mcp;
 /// </summary>
 internal static class Analysis
 {
-    // Spread across the real line, including negatives and a point near zero, because the
-    // whole point here is to FIND the places an expression stops being real or defined.
-    private static readonly Entity[] Probes =
-        ["-2.7", "-1.3", "-0.4", "0.6", "1.9", "3.2"];
-
     public sealed record Caution(string Where, string Risk);
 
     /// <summary>
@@ -56,10 +52,13 @@ internal static class Analysis
                         "source of extraneous roots."));
                     break;
 
-                case Powf pow when pow.Exponent is not Number.Integer:
+                // A power of e, or of another positive number, is real for every real exponent.
+                case Powf pow when pow.Exponent is not Number.Integer && pow.Base.Evaled is not Number.Real { EDecimal.Sign: > 0 }:
                     found.Add(new Caution(node.Stringize(),
-                        "fractional or symbolic power: the principal branch is taken, so " +
-                        "(-8)^(1/3) is a complex number, not -2. sqrt(x^2) is abs(x), not x."));
+                        "fractional or symbolic power: of a negative number it is the real root only " +
+                        "where the exponent is a fraction with an odd denominator below 10, so (-8)^(1/3) " +
+                        "is -2, and the principal complex value elsewhere, so (-4)^(1/2) is 2i. For real x, " +
+                        "sqrt(x^2) is abs(x), not x."));
                     break;
 
                 case Arcsinf or Arccosf:
@@ -85,16 +84,24 @@ internal static class Analysis
         return found;
     }
 
-    /// <summary>Domain guards AngouriMath itself worked out, pulled out of the tree.</summary>
-    public static List<string> Conditions(Entity simplified) =>
-        simplified.Nodes
-            .OfType<Providedf>()
-            .Select(p => p.Predicate.Stringize())
-            .Distinct()
-            .ToList();
+    /// <summary>The guards the library left in an expression, as written.</summary>
+    public static List<string> Guards(Entity simplified) =>
+        [.. simplified.Nodes.OfType<Providedf>().Select(provided => provided.Predicate.Stringize()).Distinct()];
+
+    /// <summary>
+    /// What has to hold for the expression to have a value: the library's domain condition, with the
+    /// guards its simplified form carries.
+    /// </summary>
+    public static List<string> Conditions(Entity e, Entity simplified) =>
+        [.. Comparison.DefinedWhere(e)
+            .Concat(simplified.Nodes.OfType<Providedf>().SelectMany(provided => Comparison.Parts(provided.Predicate)))
+            .Select(condition => condition.Stringize())
+            .Distinct()];
 
     public sealed record RealityReport(
-        List<string> ComplexAt, List<string> UndefinedAt, int Sampled);
+        ImmutableList<IReadOnlyDictionary<Variable, Entity>> ComplexAt,
+        ImmutableList<IReadOnlyDictionary<Variable, Entity>> UndefinedAt,
+        int Sampled);
 
     /// <summary>
     /// Where does this expression stop being a real number? A result can be perfectly
@@ -102,61 +109,61 @@ internal static class Analysis
     /// </summary>
     public static RealityReport Reality(Entity e)
     {
-        var complexAt = new List<string>();
-        var undefinedAt = new List<string>();
-        var variables = e.Vars.ToArray();
-        var sampled = 0;
-
-        // With no free variables there is a single value to inspect.
-        if (variables.Length == 0)
+        // What was seen before a point that takes too long is not lost to it.
+        var soFar = new SoFar<RealityReport>(new([], [], 0));
+        Guard.Check(() =>
         {
-            Inspect(e, "(constant)");
-            return new RealityReport(complexAt, undefinedAt, 1);
-        }
-
-        foreach (var probe in Probes)
-        {
-            var substituted = e;
-            foreach (var variable in variables)
-                substituted = substituted.Substitute(variable, probe);
-
-            sampled++;
-            Inspect(substituted, string.Join(" = ", variables.Select(v => v.Stringize())) +
-                                 " = " + probe.Stringize());
-        }
-
-        return new RealityReport(complexAt, undefinedAt, sampled);
-
-        void Inspect(Entity at, string label)
-        {
-            try
+            foreach (var (point, value) in Comparison.ValuesOf(e))
             {
-                if (!at.EvaluableNumerical) { undefinedAt.Add(label); return; }
-
-                var value = at.EvalNumerical();
-                var real = value.RealPart.EDecimal.ToDouble();
-                var imaginary = value.ImaginaryPart.EDecimal.ToDouble();
-
-                if (double.IsNaN(real) || double.IsNaN(imaginary)) undefinedAt.Add(label);
-                else if (Math.Abs(imaginary) > 1e-12) complexAt.Add(label);
+                var report = soFar.Value;
+                soFar.Value = new(
+                    value is { ImaginaryPart.EDecimal.IsZero: false } ? report.ComplexAt.Add(point) : report.ComplexAt,
+                    value is null ? report.UndefinedAt.Add(point) : report.UndefinedAt,
+                    report.Sampled + 1);
             }
-            catch
-            {
-                undefinedAt.Add(label);
-            }
-        }
+            return soFar;
+        }, Comparison.MillisecondsForThePoints);
+        return soFar.Value;
     }
+
+    /// <summary>
+    /// Whether a set of solutions still asks the question: a condition in it is an equation or an
+    /// inequality in its own variable other than that variable against a bound.
+    /// </summary>
+    public static bool IsLeftUnsolved(Set solutions)
+    {
+        return solutions.Nodes.OfType<Set.ConditionalSet>().Any(set => set.Var is Variable variable && Asks(set.Predicate, variable));
+
+        static bool Asks(Entity predicate, Variable variable) => predicate switch
+        {
+            Andf(var left, var right) => Asks(left, variable) || Asks(right, variable),
+            Orf(var left, var right) => Asks(left, variable) || Asks(right, variable),
+            ComparisonSign => (predicate.DirectChildren[0], predicate.DirectChildren[1]) is var (left, right)
+                && !(left == variable && !right.Vars.Contains(variable)) && !(right == variable && !left.Vars.Contains(variable))
+                && predicate.Vars.Contains(variable),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Whether the solutions are decimals of an equation that is not a polynomial in the variable.
+    /// Those come from a search from a grid of starting points, and not from a rule that has all of them.
+    /// </summary>
+    public static bool IsFromANumericalSearch(Set.FiniteSet solutions, Entity question, Variable variable) =>
+        solutions.Any(root => root.Nodes.Any(IsADecimal) && !question.Nodes.Any(IsADecimal))
+        && question.Nodes.OfType<Equalsf>().Any(equation => !MathS.TryPolynomial(equation.Left - equation.Right, variable, out _));
+
+    private static bool IsADecimal(Entity node) => node is Number.Complex { RealPart: not Number.Rational } or Number.Complex { ImaginaryPart: not Number.Rational };
 
     /// <summary>Force an expression to be real-valued: anything complex becomes NaN.</summary>
     public static Entity AsReal(Entity e) =>
         e.Replace(node => node.WithCodomain(Domain.Real));
 
-    public sealed record StepCheck(
-        int Index, string From, string To, bool? Equal, string Method, string? Difference);
+    public sealed record StepCheck(int Index, string From, string To, Comparison Comparison);
 
     /// <summary>
-    /// Check a chain of working, one step at a time, and report the first step that changes
-    /// the value.
+    /// Check a chain of working, one step at a time, and say of each what was shown: that it holds
+    /// and under which conditions, a point where it changes the value, or neither.
     ///
     /// This is the useful form of "show me the steps". The library cannot produce a
     /// derivation — but a model is perfectly good at PROPOSING one and unreliable at
@@ -166,32 +173,15 @@ internal static class Analysis
     /// </summary>
     public static List<StepCheck> CheckSteps(List<Entity> steps)
     {
+        // What one step does not use of its share is there for those after it.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var checks = new List<StepCheck>();
-
         for (var i = 1; i < steps.Count; i++)
         {
-            var from = steps[i - 1];
-            var to = steps[i];
-
-            Entity difference;
-            try { difference = (from - to).Simplify(); }
-            catch { difference = from - to; }
-
-            if (Numeric.IsZero(difference))
-            {
-                checks.Add(new StepCheck(i, from.Stringize(), to.Stringize(),
-                    true, "exact", null));
-                continue;
-            }
-
-            var numerically = Numeric.DifferenceVanishes(difference, from, to);
-            checks.Add(new StepCheck(
-                i, from.Stringize(), to.Stringize(),
-                numerically,
-                numerically is null ? "inconclusive" : "numeric",
-                numerically == true ? null : difference.Stringize()));
+            var share = (Comparison.Effort.OfAQuestion.Milliseconds - (int)clock.ElapsedMilliseconds) / (steps.Count - i);
+            checks.Add(new StepCheck(i, steps[i - 1].Stringize(), steps[i].Stringize(),
+                Comparison.Of(steps[i - 1], steps[i], Comparison.Effort.OfAQuestion with { Milliseconds = Math.Max(0, share) })));
         }
-
         return checks;
     }
 }

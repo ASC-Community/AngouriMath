@@ -153,8 +153,11 @@ public static class Server
                     ["instructions"] =
                         "Exact symbolic algebra: simplify, solve, differentiate, integrate, " +
                         "limits, truth tables. Prefer these tools over doing algebra yourself — " +
-                        "every answer is machine-checked and integrals are verified by " +
-                        "differentiating them back. Always read the 'parsed' field to confirm " +
+                        "and check your own with am_verify_equal and am_check_steps. Each answer " +
+                        "says what was shown: 'equal' is true only where it was proved by " +
+                        "simplifying, under the 'conditions' named, and an integral is " +
+                        "differentiated back. 'no_difference_found' means sampled, not " +
+                        "proved. Always read the 'parsed' field to confirm " +
                         "the expression was understood as intended, and treat a 'declined' or " +
                         "'unchanged' status as 'no answer', never as the answer. Read the " +
                         "angourimath://syntax resource before composing unusual expressions.",

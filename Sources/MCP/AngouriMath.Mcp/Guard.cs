@@ -10,6 +10,18 @@ using AngouriMath.Core.Exceptions;
 
 namespace AngouriMath.Mcp;
 
+/// <summary>What a check has found until now, which outlives the check being given up.</summary>
+internal sealed class SoFar<T>(T value) where T : class
+{
+    private volatile T value = value;
+
+    public T Value
+    {
+        get => value;
+        set => this.value = value;
+    }
+}
+
 /// <summary>
 /// Every call into the library goes through here, for three protections:
 ///
@@ -65,6 +77,22 @@ internal static class Guard
             return new Outcome<T>(default, StatusFor(failure), Describe(failure));
 
         return new Outcome<T>(result, "ok", null);
+    }
+
+    /// <summary>
+    /// A bound in milliseconds for every <see cref="Check"/> of this flow of execution in place of its
+    /// own, for the tests: 0 is a check that gets no time at all.
+    /// </summary>
+    internal static readonly AsyncLocal<int?> MillisecondsForACheck = new();
+
+    /// <summary>
+    /// What is worth less than an answer already found: a check of it, or something said beside it.
+    /// Null where it does not finish in time or fails, and the answer is then given without it.
+    /// </summary>
+    public static T? Check<T>(Func<T> work, int milliseconds) where T : class
+    {
+        var allowed = MillisecondsForACheck.Value ?? milliseconds;
+        return allowed <= 0 ? null : Run(work, allowed).Value;
     }
 
     private static Exception Unwrap(Exception e) =>

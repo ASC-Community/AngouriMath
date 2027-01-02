@@ -11,24 +11,11 @@ using static AngouriMath.Entity;
 namespace AngouriMath.Mcp;
 
 /// <summary>
-/// Tolerance-based numeric equality.
-///
-/// Why not MathS.UnsafeAndInternal.AreEqualNumerically? It compares to half the evaluation's
-/// digits since #1674, but at its own check points, negative and complex among them, where a
-/// correct antiderivative with ln(x) or abs(x) in it can disagree with its integrand on a branch,
-/// and it answers only true or false. This samples positive reals and answers null where no
-/// point can be evaluated, which is not evidence either way.
-/// https://github.com/asc-community/AngouriMath/issues/1674
+/// Numbers out of expressions: how far apart two are over an interval, a quadrature, a value as a
+/// double. Whether two expressions are equal is asked of <see cref="Comparison"/>.
 /// </summary>
 internal static class Numeric
 {
-    /// <summary>Deliberately positive reals: correct antiderivatives contain ln(x) and
-    /// abs(x), which are undefined or non-holomorphic on the negatives.</summary>
-    public static readonly Entity[] PositivePoints =
-        ["0.37", "1.31", "2.17", "0.59", "3.43"];
-
-    private const double RelativeTolerance = 1e-6;
-
     /// <summary>
     /// What is left of an exact zero after evaluation: half the evaluator's digits, the margin
     /// <c>MathS.UnsafeAndInternal.AreEqualNumerically</c> keeps since #1674. It is the only
@@ -39,95 +26,15 @@ internal static class Numeric
     private static double AbsoluteTolerance =>
         Math.Pow(10, -(double)MathS.Settings.DecimalPrecisionContext.Value.Precision.ToInt32Checked() / 2);
 
-    /// <summary>
-    /// True / false / null, where null means "could not be evaluated at any sample point"
-    /// — which is not evidence either way and must not be reported as inequality.
-    /// </summary>
-    public static bool? Equal(Entity left, Entity right, Entity[]? points = null) =>
-        Vanishes(null, left, right, points);
-
-    /// <summary>
-    /// As <see cref="Equal"/>, for a <paramref name="difference"/> of <paramref name="left"/>
-    /// and <paramref name="right"/> that has already been simplified. The difference is what is
-    /// evaluated, since Simplify has collapsed any derivative(…) or integral(…) node in it
-    /// that leaves a side without a value, and the sides give it a scale. Compared against 0
-    /// it has none, and an absolute tolerance read every small difference as zero.
-    /// </summary>
-    public static bool? DifferenceVanishes(Entity difference, Entity left, Entity right,
-        Entity[]? points = null) =>
-        Vanishes(difference, left, right, points);
-
-    private static bool? Vanishes(Entity? difference, Entity left, Entity right, Entity[]? points)
-    {
-        points ??= PositivePoints;
-
-        // `provided` guards are correct mathematics but do not evaluate to a number, so
-        // they are dropped for the comparison only.
-        var a = Strip(left);
-        var b = Strip(right);
-        var d = difference is null ? null : Strip(difference);
-        Entity? simplifiedA = null, simplifiedB = null;
-
-        var variables = a.Vars.Concat(b.Vars).Concat(d?.Vars ?? [])
-            .Select(v => v.Name)
-            .Distinct()
-            .ToArray();
-
-        var usable = 0;
-
-        // Rotating the offset gives each variable a different value on each pass, so
-        // f(x, y) = x*y is not mistaken for f(x, y) = x^2.
-        for (var offset = 0; offset < points.Length; offset++)
-        {
-            Entity At(Entity e)
-            {
-                for (var i = 0; i < variables.Length; i++)
-                    e = e.Substitute(MathS.Var(variables[i]), points[(i + offset) % points.Length]);
-                return e;
-            }
-
-            var valueA = Evaluate(At(a));
-            var valueB = Evaluate(At(b));
-
-            Number.Complex gap;
-            if (d is null)
-            {
-                // A point where either side is undefined tells us nothing; skip it rather
-                // than counting it as disagreement.
-                if (valueA is null || valueB is null) continue;
-                gap = valueA - valueB;
-            }
-            else
-            {
-                if (Evaluate(At(d)) is not { } evaluated) continue;
-                gap = evaluated;
-                // A side holding an unevaluated derivative(…) has its value once simplified.
-                valueA ??= Evaluate(At(simplifiedA ??= a.Simplify()));
-                valueB ??= Evaluate(At(simplifiedB ??= b.Simplify()));
-                if (valueA is null && valueB is null) continue;
-            }
-
-            // A value past the range of a double rounds to infinity, and an infinite scale
-            // would make any gap fit inside it. Such a point is skipped, as it was before.
-            var scale = Math.Max(Magnitude(valueA), Magnitude(valueB));
-            var separation = Magnitude(gap);
-            if (double.IsInfinity(scale) || double.IsInfinity(separation)) continue;
-            if (separation > RelativeTolerance * scale + AbsoluteTolerance) return false;
-            usable++;
-        }
-
-        return usable == 0 ? null : true;
-    }
-
     public sealed record Divergence(
         double MaxAbsolute, string MaxAbsoluteAt,
-        double MaxRelative, string MaxRelativeAt,
-        double RootMeanSquare, int Sampled, int Skipped, int Complex);
+        double? MaxRelative, string? MaxRelativeAt,
+        double RootMeanSquare, int Sampled, int Skipped, int Complex, int WithoutRelative);
 
     /// <summary>
     /// How far apart are two expressions across an interval?
     ///
-    /// A different question from <see cref="Equal"/>, and the one engineering actually asks:
+    /// A different question from <see cref="Comparison"/>, and the one engineering actually asks:
     /// not "is this approximation exact" — it is not — but "does it hold to 1e-6 across the
     /// operating range, and where is it worst".
     /// </summary>
@@ -138,9 +45,9 @@ internal static class Numeric
         var b = Strip(right);
 
         var maxAbsolute = -1.0; var maxAbsoluteAt = "";
-        var maxRelative = -1.0; var maxRelativeAt = "";
+        double? maxRelative = null; string? maxRelativeAt = null;
         var sumOfSquares = 0.0;
-        int used = 0, skipped = 0, complex = 0;
+        int used = 0, skipped = 0, complex = 0, withoutRelative = 0;
 
         var step = samples > 1 ? (to - from) / (samples - 1) : 0.0;
 
@@ -180,12 +87,13 @@ internal static class Numeric
             if (magnitude > AbsoluteTolerance)
             {
                 var relative = difference / magnitude;
-                if (relative > maxRelative)
+                if (maxRelative is null || relative > maxRelative)
                 {
                     maxRelative = relative;
                     maxRelativeAt = at.ToString("R");
                 }
             }
+            else if (difference > AbsoluteTolerance) withoutRelative++;
 
             sumOfSquares += difference * difference;
             used++;
@@ -195,8 +103,8 @@ internal static class Numeric
 
         return new Divergence(
             maxAbsolute, maxAbsoluteAt,
-            maxRelative < 0 ? 0 : maxRelative, maxRelativeAt,
-            Math.Sqrt(sumOfSquares / used), used, skipped, complex);
+            maxRelative, maxRelativeAt,
+            Math.Sqrt(sumOfSquares / used), used, skipped, complex, withoutRelative);
     }
 
     public static Entity Strip(Entity e) =>

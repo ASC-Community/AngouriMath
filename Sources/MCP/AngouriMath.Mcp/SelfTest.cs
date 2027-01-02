@@ -67,7 +67,7 @@ internal static class SelfTest
             if (outcome.Entity is null) return false;
             var x = MathS.Var("x");
             var back = outcome.Entity.Integrate(x).Simplify().Differentiate(x);
-            return Numeric.Equal(back, outcome.Entity) == true;
+            return Comparison.Of(back, outcome.Entity, Comparison.Effort.OfAQuestion).Verdict == Verdict.Equal;
         }),
     ];
 
