@@ -175,5 +175,16 @@ namespace AngouriMath.Tests.Algebra
         [Fact]
         public void AnExtremeOffTheRealLineIsNotDifferentiated()
             => Assert.Contains("derivative", "max(x, i)".ToEntity().Differentiate("x").Stringize());
+
+        // Every whole number is a solution of each, and a search finds those from -10 to 10, or from 0 to 10.
+        [Theory]
+        [InlineData("floor(x) = x")]
+        [InlineData("floor(x)^2 = x^2")]
+        [InlineData("abs(x) - x + floor(x) - x = 0")]
+        public void WholeNumbersUpToTheEndOfTheSearchAreNotAllOfThem(string equation)
+        {
+            using var _ = MathS.Settings.Codomain.Set(AngouriMath.Core.Domain.Real);
+            Assert.IsType<Entity.Set.ConditionalSet>(equation.ToEntity().Solve("x"));
+        }
     }
 }

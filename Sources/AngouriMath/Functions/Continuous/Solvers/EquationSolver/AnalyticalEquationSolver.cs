@@ -903,7 +903,8 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             {
                 if (NumericalSolving.NewtonSolver.TrySolveNt(expr, x, MathS.Settings.NewtonSolver) is not { } roots
                     || WithRootsAtRadicandZeros(expr, x, roots.Select(ent => TryDowncast(expr, x, ent)).ToList()).ToSet() is not FiniteSet { IsSetEmpty: false } found
-                    || solvedByCases && !AreRealRootsEach(found, expr, x))
+                    || solvedByCases && !AreRealRootsEach(found, expr, x)
+                    || GoesOnPastTheRangeSearched(found))
                     return Unsolved(expr, x);
                 if (DistinctRootsAtMost(expr, x) is { } most)
                     return found.Count == most ? found : Unsolved(expr, x);
@@ -915,6 +916,19 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
             }
 
             return Unsolved(expr, x);
+        }
+
+        /// <summary>
+        /// Whether the five whole numbers up to an end of the range <see cref="NumericalSolving.NewtonSolver"/> starts from are each
+        /// among <paramref name="found"/>: <c>floor(x) = x</c> holds at every whole number, and was answered with those from -10 to 10.
+        /// </summary>
+        private static bool GoesOnPastTheRangeSearched(FiniteSet found)
+        {
+            var settings = MathS.Settings.NewtonSolver.Value;
+            return From(Math.Ceiling(settings.From.Re.ToDouble()), 1) || From(Math.Floor(settings.To.Re.ToDouble()), -1);
+
+            bool From(double end, int inwards)
+                => Math.Abs(end) < 1e6 && Enumerable.Range(0, 5).All(step => found.Contains(Integer.Create((long)end + inwards * step)));
         }
 
         /// <summary>
