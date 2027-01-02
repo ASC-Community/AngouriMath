@@ -4463,6 +4463,76 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
         }
 
         /// <summary>
+        /// <paramref name="solved"/>, and over the reals each range in it where <paramref name="equation"/> has a real value:
+        /// <c>(abs(x) - x) sqrt(5 - x) = 0</c> is <c>[0; 5]</c> and was <c>[0; +oo)</c>, what its first factor says, and <c>sqrt(x)^2 = x</c> is
+        /// <c>[0; +oo)</c> and was every number. Where the equation has a real value everywhere, or the answer says already where
+        /// it has one, as that to <c>x / x = 1</c>, it stays as it is written.
+        /// https://github.com/asc-community/AngouriMath/issues/2956
+        /// </summary>
+        internal static Set WhereARangeHasARealValue(Set solved, Entity equation, Variable x)
+        {
+            if (MathS.Settings.Codomain.Value != Core.Domain.Real || !HasARange(solved))
+                return solved;
+            var asked = new List<Entity>();
+            Ask((equation is Equalsf(var left, var right) ? left - right : equation).DomainConditionIn(Core.Domain.Real));
+            return asked.Count == 0 ? solved : At(solved);
+
+            void Ask(Entity condition)
+            {
+                if (condition is Andf(var one, var other))
+                {
+                    Ask(one);
+                    Ask(other);
+                }
+                else if (condition.ContainsNode(x) && condition.InnerSimplified is var part && part != Entity.Boolean.True && !asked.Contains(part))
+                    asked.Add(part);
+            }
+
+            static bool HasARange(Set set) => set switch
+            {
+                Unionf(Set one, Set other) => HasARange(one) || HasARange(other),
+                Interval or SpecialSet => true,
+                ConditionalSet { Predicate: Andf(_, Inf(_, SpecialSet)) } => true,
+                _ => false,
+            };
+
+            Set At(Set part)
+            {
+                switch (part)
+                {
+                    case Unionf(Set one, Set other):
+                        var (first, second) = (At(one), At(other));
+                        return ReferenceEquals(first, one) && ReferenceEquals(second, other) ? part : MathS.Union(first, second);
+                    case Interval or SpecialSet:
+                        return Within(part, asked);
+                    // Every number but a few, as the answer to 0 / x = 0 is written.
+                    case ConditionalSet(var own, Andf(var already, Inf(var element, SpecialSet range))) when own == x && element == x:
+                        return asked.All(condition => HasTheConjunct(already, condition)) ? part : Within(range, asked);
+                    default:
+                        return part;
+                }
+            }
+
+            // not x = 0 says nothing of (0; +oo).
+            bool HoldsIn(Entity condition, Set range)
+                => condition is Notf(Equalsf(var one, var other)) && EquationSolver.SolveBound(one - other, x).InnerSimplified is FiniteSet zeros
+                    && zeros.All(zero => range.TryContains(zero is Providedf(var value, _) ? value : zero, out var contains) && !contains);
+
+            Set Within(Set range, List<Entity> conditions)
+            {
+                conditions = conditions.Where(condition => !HoldsIn(condition, range)).ToList();
+                if (conditions.Count == 0)
+                    return range;
+                var where = conditions.Aggregate(static (all, condition) => all & condition);
+                // A condition over the reals is a set of ranges where no other name is in it.
+                if (!where.Vars.Any(name => name != x) && Solve(where, x)?.InnerSimplified is Set set and not ConditionalSet
+                    && (range == MathS.Sets.C || range == MathS.Sets.R ? set : MathS.Intersection(range, set).InnerSimplified as Set) is { } narrowed)
+                    return narrowed;
+                return new ConditionalSet(x, where & x.In(range == MathS.Sets.C ? MathS.Sets.R : range));
+            }
+        }
+
+        /// <summary>
         /// The real ones of <paramref name="roots"/> where the codomain is <see cref="Core.Domain.Real"/>, and
         /// <paramref name="roots"/> otherwise. Beside a factor left unsolved the roots of the others are read as they are
         /// alone: <c>(x^2 + 1) (sin(x) + sin(pi x) - 1/3) = 0</c> had the roots <c>i</c> and <c>-i</c> over the reals.
@@ -4499,9 +4569,9 @@ namespace AngouriMath.Functions.Algebra.AnalyticalSolving
                     => AnalyticalInequalitySolver.WithDivisorsNotRoundedToZero(expr) is { } written ? Solve(written, x) : new ConditionalSet(x, expr),
 
                 Equalsf(var left, var right) when left is not Set && right is not Set
-                    => UnsolvedWhereIndependenceIsDenied(
+                    => WhereARangeHasARealValue(UnsolvedWhereIndependenceIsDenied(
                         TheRealOnesOf(WithTheRootsThatWereMissed(WithoutSpuriousRoots(AsWritten(WhereAnIdentityHasAValue(AnalyticalEquationSolver.Solve(left - right, x), left - right, x), left - right, expr, x), left - right, x), left - right, x), left - right, x),
-                        expr, x),
+                        expr, x), left - right, x),
 
                 Equalsf => Empty,
 

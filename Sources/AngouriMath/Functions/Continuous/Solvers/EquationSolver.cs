@@ -33,9 +33,9 @@ namespace AngouriMath.Functions.Algebra
             => NumericalSolving.SearchedRoots.UnlessNothingIsLeft(equation, x, static (equation, x) => StatementSolver.InTheCodomain(
                 SolutionParameters.Bound((equation, x), static question
                     => SolutionParameters.WithItsNamesReal(question.equation, question.x, () =>
-                        StatementSolver.WhereTheEquationHasARealValue(StatementSolver.WhereTheFamiliesAreReal(
+                        StatementSolver.WhereARangeHasARealValue(StatementSolver.WhereTheEquationHasARealValue(StatementSolver.WhereTheFamiliesAreReal(
                             SolutionParameters.WithoutRootsRealNowhere(Solve(question.equation, question.x), question.equation, question.x),
-                            question.equation, question.x), question.equation, question.x))),
+                            question.equation, question.x), question.equation, question.x), question.equation, question.x))),
                 equation is Equalsf(var left, var right) ? left - right : equation, x))!;
 
         /// <summary>
@@ -352,9 +352,43 @@ namespace AngouriMath.Functions.Algebra
                         unchanged = false;
                         break;
                 }
+            if (rows.RemoveAll(row => IsWhereAnEquationIsNotReal(row, written, variables)) > 0)
+                unchanged = false;
             if (rows.Count == 0)
                 return null;
             return unchanged ? solved : new MatrixBuilder(rows, solved.ColumnCount).ToMatrix();
+        }
+
+        /// <summary>
+        /// Whether <paramref name="row"/>, of numbers, is where one of the equations <paramref name="written"/> has no real value:
+        /// <c>sqrt(x - 1) (y - x) = 0</c>, <c>x y = 5</c> holds at <c>(-sqrt(5), -sqrt(5))</c> over the complex numbers alone, as
+        /// <c>sqrt(x - 1)</c> is not real there. What one equation asks of its roots, a system asks of its rows.
+        /// https://github.com/asc-community/AngouriMath/issues/2956
+        /// </summary>
+        private static bool IsWhereAnEquationIsNotReal(List<Entity> row, List<Entity> written, Variable[] variables)
+        {
+            var values = row.Select(static entry => entry is Providedf(var value, _) ? value : entry).ToList();
+            if (values.Any(static value => value.Vars.Any()))
+                return false;
+            var at = variables.Zip(values, static (name, value) => (name, value)).ToDictionary(static pair => pair.name, static pair => pair.value);
+            return written.Any(equation =>
+                // Whether a negative base has a real logarithm anywhere is not read here.
+                !equation.Nodes.Any(static node => node is Logf(var @base, _) && @base.Vars.Any())
+                && Fails((equation is Equalsf(var left, var right) ? left - right : equation).DomainConditionIn(Core.Domain.Real)));
+
+            bool Fails(Entity condition) => condition switch
+            {
+                Andf(var one, var other) => Fails(one) || Fails(other),
+                GreaterOrEqualf(var more, var less) => IsBelow(more - less),
+                Greaterf(var more, var less) => IsBelow(more - less),
+                LessOrEqualf(var less, var more) => IsBelow(more - less),
+                Lessf(var less, var more) => IsBelow(more - less),
+                _ => false,
+            };
+
+            // A root of decimals, or one at the end of a range, is a rounding away from it at most.
+            bool IsBelow(Entity difference)
+                => difference.Vars.Any() && difference.Substitute(at).Evaled is Real { IsFinite: true } value && value.EDecimal.ToDouble() < -1e-9;
         }
 
         /// <summary>
@@ -1230,6 +1264,15 @@ namespace AngouriMath.Functions.Algebra
             }
         }
 
+        /// <summary>Whether one of <paramref name="names"/> is in <paramref name="expression"/>.</summary>
+        private static bool Contains(Entity expression, ReadOnlySpan<Variable> names)
+        {
+            foreach (var name in names)
+                if (expression.ContainsNode(name))
+                    return true;
+            return false;
+        }
+
         [ThreadStatic] private static bool reordering;
 
         /// <summary>
@@ -1264,15 +1307,6 @@ namespace AngouriMath.Functions.Algebra
                 for (var first = 0; first < order.Length - 1; first++)
                 {
                     var unknown = order[first];
-        /// <summary>Whether one of <paramref name="names"/> is in <paramref name="expression"/>.</summary>
-        private static bool Contains(Entity expression, ReadOnlySpan<Variable> names)
-        {
-            foreach (var name in names)
-                if (expression.ContainsNode(name))
-                    return true;
-            return false;
-        }
-
                     if (!equations.Any(equation => equation.ContainsNode(unknown)
                             && order.All(other => other == unknown || !equation.ContainsNode(other))))
                         continue;
